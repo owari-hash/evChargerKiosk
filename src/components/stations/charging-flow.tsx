@@ -1037,7 +1037,12 @@ export function ChargingFlow({
 
           {step === 'done' && session && (
             <div className="space-y-4">
-              {session.plugError ? (
+              {session.stationFault ? (
+                <Alert tone="danger" title={session.stationFault[locale === 'en' ? 'en' : 'mn'].title}>
+                  {session.stationFault[locale === 'en' ? 'en' : 'mn'].body}
+                  <span className="mt-1 block font-mono text-xs opacity-60">{session.stationFault.code}</span>
+                </Alert>
+              ) : session.plugError ? (
                 <Alert tone="danger" title={t.plugErrorTitle}>
                   {t.plugErrorBody}
                 </Alert>

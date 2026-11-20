@@ -128,6 +128,14 @@ export interface ChargingSession {
   stopReason?: string;
   /** The station could not confirm the gun was connected; nothing was charged. */
   plugError?: boolean;
+  /** Finished sessions: the station fault that ended the charge, with text from the server. */
+  stationFault?: {
+    kind: string;
+    code: string;
+    vehicleSide: boolean;
+    mn: { title: string; body: string };
+    en: { title: string; body: string };
+  };
   ebarimt?: EBarimtData;
   /** The receipt chosen when Charge was pressed; issued automatically at the end. */
   ebarimtRequest?: EbarimtChoice;
