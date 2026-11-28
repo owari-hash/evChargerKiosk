@@ -1,6 +1,6 @@
 import { DEFAULT_LOCALE, isLocale, type Locale } from './i18n/config';
 import { getDictionary } from './i18n/dictionaries';
-import type { ConnectorStatus, Station, StationAvailability } from './types';
+import type { ConnectorStatus, Station, StationAvailability, TariffZone } from './types';
 
 /** Narrows an arbitrary locale string ('mn', 'en-GB', undefined) to a supported one. */
 function toAppLocale(locale?: string): Locale {
@@ -255,4 +255,69 @@ export function stationSubtitle(station: Station, locale?: string): string {
 export function directionsUrl(station: Station): string | undefined {
   if (station.latitude === undefined || station.longitude === undefined) return undefined;
   return `/?lat=${station.latitude}&lng=${station.longitude}&station=${encodeURIComponent(station.id)}`;
+}
+
+/** Minutes since midnight in Mongolia (UTC+8, no DST) — matches the backend's tariff zone clock. */
+export function mnMinuteNow(date: Date = new Date()): number {
+  return (date.getUTCHours() * 60 + date.getUTCMinutes() + 8 * 60) % 1440;
+}
+
+/** Formats a minute-since-midnight integer (0–1440) as HH:MM (1440 -> 24:00). */
+export function formatClockMinute(minute: number): string {
+  if (minute >= 1440) return '24:00';
+  const clamped = Math.max(0, Math.floor(minute));
+  const h = String(Math.floor(clamped / 60) % 24).padStart(2, '0');
+  const m = String(clamped % 60).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+/**
+ * Resolves the station's current tariff and full schedule against `minuteOfDay`.
+ * When `minuteOfDay` is omitted/null (e.g. before client hydration), falls back
+ * to the server-resolved `station.tariffPerKwh` so SSR and client match cleanly.
+ */
+export function resolveTariffNow(
+  station: {
+    tariffPerKwh?: number;
+    defaultTariffPerKwh?: number;
+    currentTariffZoneName?: string;
+    tariffZones?: TariffZone[];
+  },
+  minuteOfDay?: number | null,
+) {
+  const zones = station.tariffZones?.length
+    ? [...station.tariffZones].sort((a, b) => a.startMinute - b.startMinute)
+    : [];
+  const defaultRate = station.defaultTariffPerKwh;
+  const totalCoveredMinutes = zones.reduce(
+    (sum, z) => sum + Math.max(0, z.endMinute - z.startMinute),
+    0,
+  );
+  const coversFullDay = totalCoveredMinutes >= 1440;
+
+  if (minuteOfDay == null) {
+    return {
+      currentPrice: station.tariffPerKwh ?? defaultRate,
+      activeZone: null as TariffZone | null,
+      activeZoneName: station.currentTariffZoneName,
+      zones,
+      defaultRate,
+      coversFullDay,
+    };
+  }
+
+  const activeZone =
+    zones.find((z) => minuteOfDay >= z.startMinute && minuteOfDay < z.endMinute) ?? null;
+  const currentPrice = activeZone
+    ? activeZone.tariffPerKwh
+    : (defaultRate ?? station.tariffPerKwh);
+
+  return {
+    currentPrice,
+    activeZone,
+    activeZoneName: activeZone?.name ?? (activeZone ? undefined : undefined),
+    zones,
+    defaultRate,
+    coversFullDay,
+  };
 }

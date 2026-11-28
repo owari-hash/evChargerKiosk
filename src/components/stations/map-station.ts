@@ -1,4 +1,4 @@
-import type { ConnectorType, Station, StationAvailability } from '@/lib/types';
+import type { ConnectorType, Station, StationAvailability, TariffZone } from '@/lib/types';
 
 /**
  * Charging speed class, derived once on the server so the map can filter without
@@ -25,6 +25,9 @@ export interface MapStation {
   totalConnectors: number;
   maxPowerKw?: number;
   tariffPerKwh?: number;
+  defaultTariffPerKwh?: number;
+  currentTariffZoneName?: string;
+  tariffZones?: TariffZone[];
   connectorTypes: ConnectorType[];
   speed: StationSpeed;
   freshness: StationFreshness;
@@ -98,6 +101,9 @@ export function toMapStation(station: Station, now = Date.now()): MapStation | n
     totalConnectors: station.totalConnectors,
     maxPowerKw: station.maxPowerKw,
     tariffPerKwh: station.tariffPerKwh,
+    defaultTariffPerKwh: station.defaultTariffPerKwh,
+    currentTariffZoneName: station.currentTariffZoneName,
+    tariffZones: station.tariffZones,
     connectorTypes: station.connectorTypes,
     speed: speedOf(station),
     freshness: freshnessOf(station, now),

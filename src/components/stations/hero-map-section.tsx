@@ -28,6 +28,7 @@ import {
   intlLocale,
 } from '@/lib/utils';
 import type { HeroMapApi, ViewBounds } from './hero-map';
+import { TariffSchedule, useDynamicTariff } from './tariff-schedule';
 import { fetchDrivingRoute, trafficDelayMinutes, type DrivingRoute } from '@/lib/route';
 
 /**
@@ -2045,6 +2046,7 @@ function StationDetail({
   const startRoute = useContext(RouteContext);
   const { d } = useI18n();
   const t = d.home.map;
+  const { currentPrice, activeZoneName, zones } = useDynamicTariff(station);
 
   // The station's plugs that fit the car the driver picked, if they picked one.
   const fits = station.connectorTypes.filter((type) => carPorts.includes(type));
@@ -2093,12 +2095,23 @@ function StationDetail({
           </dd>
         </div>
         <div className="min-w-0">
-          <dt className="truncate text-xs text-muted">{d.stations.price}</dt>
+          <dt className="flex items-center gap-1.5 truncate text-xs text-muted">
+            <span className="truncate">{d.stations.price}</span>
+            {activeZoneName && (
+              <span className="truncate text-[10px] font-medium text-brand">· {activeZoneName}</span>
+            )}
+          </dt>
           <dd className="truncate whitespace-nowrap font-semibold text-foreground">
-            {formatTariff(station.tariffPerKwh, intl)}
+            {formatTariff(currentPrice, intl)}
           </dd>
         </div>
       </dl>
+
+      {zones.length > 0 && (
+        <div className="mt-2.5 rounded-xl bg-surface-muted/50 p-2 ring-1 ring-border/70">
+          <TariffSchedule station={station} locale={locale === 'en' ? 'en' : 'mn'} compact />
+        </div>
+      )}
 
       {station.connectorTypes.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">

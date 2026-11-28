@@ -55,6 +55,12 @@ export interface Station {
   tariffPerKwh?: number;
   /** The station's own tariff, before the service fee. */
   baseTariffPerKwh?: number;
+  /** The station's default rate outside time-of-day zones. */
+  defaultTariffPerKwh?: number;
+  /** Name of the currently active time-of-day zone, if any. */
+  currentTariffZoneName?: string;
+  /** Time-of-day tariff schedule, sorted by startMinute. */
+  tariffZones?: TariffZone[];
   /** Service fee in percent; 0 when none applies. */
   feePercent?: number;
   vendor?: string;

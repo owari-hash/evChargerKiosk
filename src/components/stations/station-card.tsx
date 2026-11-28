@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { Station } from '@/lib/types';
 import { FavoriteButton } from './favorite-button';
+import { TariffSchedule, useDynamicTariff } from './tariff-schedule';
 import type { Locale } from '@/lib/i18n/config';
 import { format, getDictionary } from '@/lib/i18n/dictionaries';
 import { cn, directionsUrl, formatPowerKw, formatTariff, intlLocale } from '@/lib/utils';
@@ -31,6 +32,7 @@ export function StationCard({ station, selected = false, className, locale }: St
     available: station.availableConnectors,
     total: station.totalConnectors,
   });
+  const { currentPrice, activeZoneName, zones } = useDynamicTariff(station);
 
   return (
     <Link
@@ -118,12 +120,25 @@ export function StationCard({ station, selected = false, className, locale }: St
           </dd>
         </div>
         <div className="min-w-0 rounded-xl bg-surface-muted/60 px-3 py-2">
-          <dt className="truncate text-[11px] text-muted">{d.stations.price}</dt>
+          <dt className="flex items-center justify-between gap-1 truncate text-[11px] text-muted">
+            <span className="truncate">{d.stations.price}</span>
+            {activeZoneName && (
+              <span className="shrink-0 truncate text-[10px] font-medium text-brand">
+                {activeZoneName}
+              </span>
+            )}
+          </dt>
           <dd className="mt-0.5 truncate text-sm font-bold text-brand">
-            {formatTariff(station.tariffPerKwh, intl)}
+            {formatTariff(currentPrice, intl)}
           </dd>
         </div>
       </dl>
+
+      {zones.length > 0 && (
+        <div className="mt-2 rounded-xl bg-surface-muted/40 p-2 ring-1 ring-border/60">
+          <TariffSchedule station={station} locale={locale} compact />
+        </div>
+      )}
     </Link>
   );
 }
