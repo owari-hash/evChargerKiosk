@@ -21,11 +21,11 @@ const ENFORCED_CSP = [
  */
 const REPORT_ONLY_CSP = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com",
+  "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://connect.facebook.net",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' wss: https://www.google-analytics.com https://*.google-analytics.com https://router.project-osrm.org",
+  "connect-src 'self' wss: https://www.google-analytics.com https://*.google-analytics.com https://www.facebook.com https://connect.facebook.net https://router.project-osrm.org",
   "frame-src 'none'",
   "form-action 'self'",
   "frame-ancestors 'none'",

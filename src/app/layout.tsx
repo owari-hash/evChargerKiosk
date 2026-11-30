@@ -12,6 +12,7 @@ import { UserScope } from '@/components/user-scope';
 import { AnnouncementModal } from '@/components/announcement-modal';
 import { AnalyticsTracker } from '@/components/analytics-tracker';
 import { GoogleAnalytics } from '@/components/google-analytics';
+import { MetaPixel } from '@/components/meta-pixel';
 import { I18nProvider } from '@/components/i18n-provider';
 import { getCurrentUser } from '@/lib/driver-api';
 import { getLocale } from '@/lib/i18n';
@@ -101,6 +102,7 @@ export default async function RootLayout({ children }: LayoutProps<'/'>) {
           <AnnouncementModal key={`news-${user?.id ?? 'guest'}`} userId={user?.id ?? null} />
           <AnalyticsTracker />
           <GoogleAnalytics />
+          <MetaPixel />
           <ToastHost />
           <TopUpResultOverlay />
         </I18nProvider>
