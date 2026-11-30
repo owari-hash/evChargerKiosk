@@ -32,7 +32,7 @@ export function sendCapiEvent(params: {
       customData: params.customData,
       userData: params.userData,
     });
-    fetch('/api/meta-capi', {
+    fetch('/meta-capi', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body,
