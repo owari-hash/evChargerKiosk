@@ -25,11 +25,15 @@ export const serverEnv = {
   apiTimeoutMs: () => int('API_TIMEOUT_MS', 10_000),
   /** Must match SESSION_COOKIE_NAME in evChargerBack. */
   sessionCookieName: () => str('SESSION_COOKIE_NAME', 'evapp_session'),
+  /** Meta Conversions API access token (server-only, never expose to client). */
+  metaCapiAccessToken: () => str('META_CAPI_ACCESS_TOKEN'),
+  metaCapiTestEventCode: () => str('META_CAPI_TEST_EVENT_CODE'),
 } as const;
 
 /** Values that are safe to expose to the browser (must be NEXT_PUBLIC_*). */
 export const publicEnv = {
   brandName: process.env.NEXT_PUBLIC_BRAND_NAME || 'Жиркто ххк',
+  metaPixelId: process.env.NEXT_PUBLIC_META_PIXEL_ID || '30339253809003141',
   mapTileUrl:
     process.env.NEXT_PUBLIC_MAP_TILE_URL || 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
   mapAttribution:

@@ -3,8 +3,8 @@
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import Script from 'next/script';
-
-const DEFAULT_META_PIXEL_ID = '30339253809003141';
+import { publicEnv } from '@/lib/env';
+import { trackMetaEvent } from '@/lib/meta-pixel';
 
 declare global {
   interface Window {
@@ -14,20 +14,14 @@ declare global {
 }
 
 export function MetaPixel({ pixelId }: { pixelId?: string }) {
-  const id = pixelId || process.env.NEXT_PUBLIC_META_PIXEL_ID || DEFAULT_META_PIXEL_ID;
+  const id = pixelId || publicEnv.metaPixelId;
   const pathname = usePathname();
-  const isFirstRender = useRef(true);
+  const scriptReadyRef = useRef(false);
 
   useEffect(() => {
-    // Initial PageView is fired by the inline init script; only fire on subsequent SPA route changes.
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
-    if (typeof window !== 'undefined' && typeof window.fbq === 'function') {
-      window.fbq('track', 'PageView');
-    }
-  }, [pathname]);
+    if (!id || !scriptReadyRef.current) return;
+    trackMetaEvent('PageView');
+  }, [pathname, id]);
 
   if (!id) return null;
 
@@ -36,6 +30,12 @@ export function MetaPixel({ pixelId }: { pixelId?: string }) {
       <Script
         id="meta-pixel"
         strategy="afterInteractive"
+        onReady={() => {
+          if (!scriptReadyRef.current) {
+            scriptReadyRef.current = true;
+            trackMetaEvent('PageView');
+          }
+        }}
         dangerouslySetInnerHTML={{
           __html: `
             !function(f,b,e,v,n,t,s)
@@ -47,7 +47,6 @@ export function MetaPixel({ pixelId }: { pixelId?: string }) {
             s.parentNode.insertBefore(t,s)}(window, document,'script',
             'https://connect.facebook.net/en_US/fbevents.js');
             fbq('init', '${id}');
-            fbq('track', 'PageView');
           `,
         }}
       />
