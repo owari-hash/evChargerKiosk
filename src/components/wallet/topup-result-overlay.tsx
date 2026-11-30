@@ -8,6 +8,7 @@ import {
   subscribeTopUpResult,
 } from '@/lib/topup-result-store';
 import { formatMoney, intlLocale } from '@/lib/utils';
+import { trackMetaEvent } from '@/lib/meta-pixel';
 
 const SUCCESS_MS = 3200;
 
@@ -68,6 +69,9 @@ export function TopUpResultOverlay() {
 
   useEffect(() => {
     if (!result) return;
+    if (result.kind === 'success') {
+      trackMetaEvent('Purchase', { currency: 'MNT', value: result.amount });
+    }
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && dismissTopUpResult();
     window.addEventListener('keydown', onKey);
     const timer = result.kind === 'success' ? setTimeout(dismissTopUpResult, SUCCESS_MS) : undefined;

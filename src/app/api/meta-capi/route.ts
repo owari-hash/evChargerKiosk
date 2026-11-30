@@ -27,6 +27,10 @@ interface CapiPayload {
   userData?: {
     email?: string;
     phone?: string;
+    firstName?: string;
+    city?: string;
+    region?: string;
+    country?: string;
     externalId?: string;
   };
 }
@@ -62,7 +66,14 @@ export async function POST(req: NextRequest) {
   const sessionUser = await getCurrentUser().catch(() => null);
   const email = body.userData?.email || sessionUser?.email;
   const phone = body.userData?.phone || sessionUser?.phone;
+  const firstName =
+    body.userData?.firstName || (sessionUser?.name ? sessionUser.name.trim().split(/\s+/)[0] : undefined);
+  const city = body.userData?.city || 'ulaanbaatar';
+  const region = body.userData?.region || 'ulaanbaatar';
+  const country = body.userData?.country || 'mn';
   const externalId = body.userData?.externalId || sessionUser?.id;
+
+  const normalizedPhone = phone ? normalizePhone(phone) : '';
 
   const userData: Record<string, unknown> = {
     ...(clientIp ? { client_ip_address: clientIp } : {}),
@@ -70,7 +81,11 @@ export async function POST(req: NextRequest) {
     ...(fbp ? { fbp } : {}),
     ...(fbc ? { fbc } : {}),
     ...(email ? { em: [sha256(email)] } : {}),
-    ...(phone ? { ph: [sha256(normalizePhone(phone))] } : {}),
+    ...(normalizedPhone ? { ph: [sha256(normalizedPhone)] } : {}),
+    ...(firstName ? { fn: [sha256(firstName)] } : {}),
+    ...(city ? { ct: [sha256(city)] } : {}),
+    ...(region ? { st: [sha256(region)] } : {}),
+    ...(country ? { country: [sha256(country)] } : {}),
     ...(externalId ? { external_id: [sha256(externalId)] } : {}),
   };
 

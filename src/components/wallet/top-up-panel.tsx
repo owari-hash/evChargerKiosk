@@ -10,6 +10,7 @@ import type { SavedCard, TopUpInvoice, WalletConfig } from '@/lib/types';
 import { cn, formatMoney, intlLocale } from '@/lib/utils';
 import { WALLET_CHANGED_EVENT, announceWalletEntry } from '@/components/wallet-watcher';
 import { useToastMessage } from '@/lib/use-toast-message';
+import { trackMetaEvent } from '@/lib/meta-pixel';
 
 /**
  * Top-up as one short flow: pick an amount, pick how to pay, press the one
@@ -130,6 +131,12 @@ export function TopUpPanel({ config, returned, cards = [] }: TopUpPanelProps) {
       return;
     }
     setError('');
+    trackMetaEvent('InitiateCheckout', { currency: 'MNT', value: amount });
+    trackMetaEvent('AddPaymentInfo', {
+      currency: 'MNT',
+      value: amount,
+      payment_method: method.kind,
+    });
     if (method.kind === 'saved') setConfirmCard(method.card);
     else void requestInvoice(method.kind);
   }

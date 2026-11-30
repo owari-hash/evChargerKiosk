@@ -29,6 +29,7 @@ import {
 } from '@/lib/utils';
 import type { HeroMapApi, ViewBounds } from './hero-map';
 import { TariffSchedule, useDynamicTariff } from './tariff-schedule';
+import { trackMetaEvent } from '@/lib/meta-pixel';
 import { fetchDrivingRoute, trafficDelayMinutes, type DrivingRoute } from '@/lib/route';
 
 /**
@@ -248,6 +249,15 @@ export function HeroMapSection({
   const [stations, setStations] = useState(initialStations);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) return;
+    const t = setTimeout(() => {
+      trackMetaEvent('Search', { search_string: trimmed });
+    }, 800);
+    return () => clearTimeout(t);
+  }, [query]);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [openGroup, setOpenGroup] = useState<GroupKey | null>(null);
   const [flyoutLeft, setFlyoutLeft] = useState(0);

@@ -1,5 +1,15 @@
 'use client';
 
+export interface MetaUserDataInput {
+  email?: string;
+  phone?: string;
+  firstName?: string;
+  city?: string;
+  region?: string;
+  country?: string;
+  externalId?: string;
+}
+
 export function generateMetaEventId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -11,7 +21,7 @@ export function sendCapiEvent(params: {
   eventName: string;
   eventId: string;
   customData?: Record<string, unknown>;
-  userData?: { email?: string; phone?: string; externalId?: string };
+  userData?: MetaUserDataInput;
 }): void {
   if (typeof window === 'undefined') return;
   try {
@@ -40,7 +50,7 @@ export function sendCapiEvent(params: {
 export function trackMetaEvent(
   eventName: string,
   customData?: Record<string, unknown>,
-  userData?: { email?: string; phone?: string; externalId?: string },
+  userData?: MetaUserDataInput,
 ): void {
   if (typeof window === 'undefined') return;
   const eventId = generateMetaEventId();

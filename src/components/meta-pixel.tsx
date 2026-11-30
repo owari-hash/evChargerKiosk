@@ -13,6 +13,25 @@ declare global {
   }
 }
 
+function isContentPage(pathname: string | null): boolean {
+  if (!pathname) return false;
+  return (
+    pathname.startsWith('/stations/') ||
+    pathname === '/pricing' ||
+    pathname === '/partners'
+  );
+}
+
+function fireRouteEvents(pathname: string | null) {
+  trackMetaEvent('PageView');
+  if (isContentPage(pathname)) {
+    trackMetaEvent('ViewContent', {
+      content_name: pathname,
+      content_type: pathname?.startsWith('/stations/') ? 'station' : 'page',
+    });
+  }
+}
+
 export function MetaPixel({ pixelId }: { pixelId?: string }) {
   const id = pixelId || publicEnv.metaPixelId;
   const pathname = usePathname();
@@ -20,8 +39,24 @@ export function MetaPixel({ pixelId }: { pixelId?: string }) {
 
   useEffect(() => {
     if (!id || !scriptReadyRef.current) return;
-    trackMetaEvent('PageView');
+    fireRouteEvents(pathname);
   }, [pathname, id]);
+
+  // Global listener for tel: and mailto: contact clicks across /contact, /help, /partners, footer
+  useEffect(() => {
+    if (!id) return;
+    const onClick = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      const anchor = target?.closest?.('a[href^="tel:"], a[href^="mailto:"]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const href = anchor.getAttribute('href') ?? '';
+      trackMetaEvent('Contact', {
+        contact_method: href.startsWith('tel:') ? 'phone' : 'email',
+      });
+    };
+    document.addEventListener('click', onClick, { passive: true });
+    return () => document.removeEventListener('click', onClick);
+  }, [id]);
 
   if (!id) return null;
 
@@ -33,7 +68,7 @@ export function MetaPixel({ pixelId }: { pixelId?: string }) {
         onReady={() => {
           if (!scriptReadyRef.current) {
             scriptReadyRef.current = true;
-            trackMetaEvent('PageView');
+            fireRouteEvents(pathname);
           }
         }}
         dangerouslySetInnerHTML={{

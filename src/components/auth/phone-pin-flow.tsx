@@ -12,6 +12,7 @@ import { DevHint } from './dev-hint';
 import { isFullLocalNumber, PhoneInput } from './phone-input';
 import { PinInput } from './pin-input';
 import { useToastMessage } from '@/lib/use-toast-message';
+import { trackMetaEvent } from '@/lib/meta-pixel';
 
 type Mode = 'signup' | 'reset';
 type Step = 'phone' | 'code' | 'pin';
@@ -188,6 +189,9 @@ export function PhonePinFlow({ mode }: { mode: Mode }) {
     await run(async () => {
       const { ok, body } = await post(api.finish, { [api.ticket]: ticket, pin, confirmPin });
       if (!ok) return fail(body);
+      if (mode === 'signup') {
+        trackMetaEvent('CompleteRegistration', { status: 'completed' }, { phone });
+      }
       router.replace(next);
       router.refresh();
     });

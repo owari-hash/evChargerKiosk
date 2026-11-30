@@ -4,6 +4,7 @@ import { showTopUpResult } from '@/lib/topup-result-store';
 import Image from 'next/image';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Alert, Button, Modal, ModalHeader } from '@/components/ui';
+import { trackMetaEvent } from '@/lib/meta-pixel';
 
 interface QuickPayModalProps {
   open: boolean;
@@ -56,6 +57,12 @@ export function QuickPayModal({
 
     setCreating(true);
     setError(null);
+    trackMetaEvent('InitiateCheckout', { currency: 'MNT', value: activeAmount });
+    trackMetaEvent('AddPaymentInfo', {
+      currency: 'MNT',
+      value: activeAmount,
+      payment_method: 'qpay',
+    });
 
     try {
       const res = await fetch('/app-api/wallet/topup', {
