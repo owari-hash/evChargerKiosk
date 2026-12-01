@@ -318,7 +318,14 @@ export function DocsView() {
                                 : 'text-foreground/80 hover:bg-surface-muted hover:text-foreground'
                             }`}
                           >
-                            <span className="truncate">{item.title}</span>
+                            <span className="truncate flex items-center gap-1.5">
+                              <span className="truncate">{item.title}</span>
+                              {item.badge && (
+                                <span className="shrink-0 rounded-full bg-brand/15 px-1.5 py-0.5 text-[9px] font-semibold text-brand">
+                                  {item.badge}
+                                </span>
+                              )}
+                            </span>
                             {item.method && (
                               <span
                                 className={`shrink-0 px-1.5 py-0.2 rounded text-[10px] font-mono font-bold ${
@@ -376,8 +383,13 @@ export function DocsView() {
                 )}
               </div>
 
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
-                {activeItem.title}
+              <h1 className="flex flex-wrap items-center gap-2.5 text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                <span>{activeItem.title}</span>
+                {activeItem.badge && (
+                  <span className="rounded-full bg-brand/15 px-2.5 py-0.5 text-xs font-semibold text-brand border border-brand/25">
+                    {activeItem.badge}
+                  </span>
+                )}
               </h1>
               <p className="mt-2 text-sm sm:text-base text-muted leading-relaxed">
                 {activeItem.summary}
