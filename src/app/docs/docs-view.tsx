@@ -23,6 +23,11 @@ const METHOD_STYLE: Record<HttpMethod, { badge: string; text: string; bg: string
     text: 'text-emerald-600 dark:text-emerald-400',
     bg: 'bg-emerald-500/15',
   },
+  PUT: {
+    badge: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20',
+    text: 'text-amber-600 dark:text-amber-400',
+    bg: 'bg-amber-500/15',
+  },
   DELETE: {
     badge: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20',
     text: 'text-rose-600 dark:text-rose-400',

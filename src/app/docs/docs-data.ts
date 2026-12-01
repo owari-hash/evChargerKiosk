@@ -1,4 +1,4 @@
-export type HttpMethod = 'GET' | 'POST' | 'DELETE' | 'PATCH';
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
 
 export interface ParamDef {
   name: string;
@@ -779,6 +779,27 @@ print("Station status:", station["isOnline"])`,
         description: 'Цэнэглэлтэд ашиглах RFID / виртуал таг (хоосон бол мерчантын виртуал таг автоматаар ашиглагдана)',
         example: 'PARTNER-RFID-01',
       },
+      {
+        name: 'stop_price',
+        type: 'number | null',
+        required: false,
+        description: 'Хэрэглэгчийн урьдчилж төлсөн дүн (₮). Тарифаар тооцсон дүн үүнд хүрмэгц CSMS өөрөө зогсооно (stopReason: LimitReached)',
+        example: '31000',
+      },
+      {
+        name: 'stop_kw',
+        type: 'number | null',
+        required: false,
+        description: 'Цэнэглэх кВт·ц (kWh) дээд хязгаар. Хүрмэгц CSMS өөрөө зогсооно',
+        example: '25',
+      },
+      {
+        name: 'client_ref',
+        type: 'string',
+        required: false,
+        description: 'Мерчантын нэхэмжлэлийн дугаар (Idempotency). Ижил утга давхар ирвэл шинэ сесс үүсгэхгүй, анхны хариуг буцаана',
+        example: 'INV-20261201-0042',
+      },
     ],
     responseFields: [
       { name: 'status', type: 'string', description: 'OCPP командыг хүлээн авсан эсэх ("Accepted")' },
@@ -786,6 +807,9 @@ print("Station status:", station["isOnline"])`,
       { name: 'cpId', type: 'string', description: 'Станцын дугаар' },
       { name: 'connectorId', type: 'number', description: 'Холбогч буу' },
       { name: 'idTag', type: 'string', description: 'Ашигласан таг' },
+      { name: 'stop_price', type: 'number | null', description: 'Тохируулсан мөнгөн дүнгийн хязгаар' },
+      { name: 'stop_kw', type: 'number | null', description: 'Тохируулсан кВт·ц хязгаар' },
+      { name: 'tariff_id', type: 'string', description: 'Хэрэглэгдэж буй тарифын ID' },
       { name: 'startedAt', type: 'string', description: 'Эхэлсэн огноо (ISO 8601)' },
     ],
     codeSnippets: {
@@ -1016,15 +1040,241 @@ print("Session kWh:", session["energyKwh"], "Duration:", session["durationMin"])
         description: 'Сессийн дэлгэрэнгүй тооцоолол.',
         body: {
           transactionId: 10842,
+          client_ref: 'INV-20261201-0042',
           cpId: 'CP001',
           stationName: 'МЕТА ЦЕНТР - Барилгын материалын худалдааны төв',
           connectorId: 1,
           idTag: 'PARTNER-tavan-bogd-fleet',
-          startTimestamp: '2026-11-14T11:00:00.000Z',
-          stopTimestamp: '2026-11-14T11:42:00.000Z',
+          status: 'stopped',
+          started_at: '2026-11-14T11:00:00.000Z',
+          stopped_at: '2026-11-14T11:42:00.000Z',
+          total_kwh: 36.8,
+          total_minutes: 42,
+          total_amount: 31000,
+          stop_reason: 'LimitReached',
+          tariff: { id: 'TRF-CP001', name: 'Цагийн тариф' },
+          price_breakdown: [
+            {
+              from: '2026-11-14T11:00:00.000Z',
+              to: '2026-11-14T11:42:00.000Z',
+              period: '18:00–22:00',
+              kw_price: 1000,
+              kwh: 36.8,
+              amount: 31000,
+            },
+          ],
+          price_adjusted: { by: 'stop_price', real_kwh: 36.84, real_amount: 31040 },
+          battery: { start: 23, now: 68 },
           energyKwh: 36.8,
           durationMin: 42,
-          stopReason: 'Remote',
+          stopReason: 'LimitReached',
+        },
+      },
+    ],
+  },
+
+  // ---------------------------------------------------------------------------
+  // 6. PARKS, PRICE ESTIMATION & WEBHOOKS
+  // ---------------------------------------------------------------------------
+  {
+    id: 'get-parks',
+    type: 'endpoint',
+    category: 'parks',
+    categoryLabel: 'Зогсоол & Тариф',
+    title: 'Зогсоолуудын жагсаалт (Parks)',
+    summary: 'Нэг байршилд байгаа станцуудыг зогсоолоор (park → station → connector) бүлэглэн авна.',
+    method: 'GET',
+    path: '/api/partner/parks',
+    scope: 'stations:read',
+    authRequired: true,
+    description:
+      'Газрын зураг дээр нэг зогсоолын олон цэнэглэгчийг давхардуулахгүйгээр 1 цэг болгон харуулахад зориулагдсан. Зогсоолд бүртгэгдээгүй ганцаарчилсан станцыг автоматаар 1 станцтай park болгож буцаана.',
+    codeSnippets: {
+      curl: `curl -X GET "https://eplug.mn/api/partner/parks" \\
+  -H "Authorization: Bearer <accessToken>"`,
+      nodejs: `const res = await fetch('https://eplug.mn/api/partner/parks', {
+  headers: { 'Authorization': \`Bearer \${accessToken}\` }
+});
+const { parks } = await res.json();`,
+      python: `res = requests.get("https://eplug.mn/api/partner/parks", headers={"Authorization": f"Bearer {access_token}"})
+parks = res.json()["parks"]`,
+    },
+    responses: [
+      {
+        status: 200,
+        title: '200 OK — Зогсоолууд',
+        description: 'Зогсоолоор бүлэглэсэн станц, хошуу, тарифын мэдээлэл.',
+        body: {
+          parks: [
+            {
+              id: 'PRK-0012',
+              name: 'МЕТА ЦЕНТР',
+              address: 'Барилгын материалын худалдааны төв',
+              latitude: 47.9102,
+              longitude: 106.8854,
+              openHours: '24/7',
+              isActive: true,
+              tariff: {
+                id: 'TRF-CP001',
+                name: 'Цагийн тариф',
+                currency: 'MNT',
+                periods: [
+                  { start: '06:00', end: '17:00', kw_price: 900 },
+                  { start: '17:00', end: '22:00', kw_price: 1000 },
+                  { start: '22:00', end: '06:00', kw_price: 700 },
+                ],
+                price_now: 1000,
+                price_min: 700,
+                price_max: 1000,
+              },
+              stations: [
+                {
+                  cpId: 'CP001',
+                  name: 'Зүүн талын эхний',
+                  isOnline: true,
+                  connectors: [
+                    {
+                      connectorId: 1,
+                      type: 'CCS2',
+                      currentType: 'DC',
+                      powerKw: 60,
+                      status: 'Available',
+                      tariffId: 'TRF-CP001',
+                      priceNow: 1000,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          total: 1,
+        },
+      },
+    ],
+  },
+  {
+    id: 'post-price',
+    type: 'endpoint',
+    category: 'parks',
+    categoryLabel: 'Зогсоол & Тариф',
+    title: 'Үнийн урьдчилсан тооцоо',
+    summary: 'Өгсөн дүн (₮) эсвэл кВт·ц-аар цэнэглэлтийн хугацаа болон цагийн бүс бүрийн задаргааг тооцоолно.',
+    method: 'POST',
+    path: '/api/partner/price',
+    scope: 'tariffs:read',
+    authRequired: true,
+    description:
+      'Цэнэглэж эхлэхээс өмнө хэрэглэгчид «энэ дүнгээр хэдэн кВт·ц, хэдэн минут, аль цагийн бүсэд хэдэн ₮ болох»-ыг харуулахад ашиглана.',
+    bodyParams: [
+      { name: 'cpId', type: 'string', required: true, description: 'Станцын код', example: 'CP001' },
+      { name: 'connectorId', type: 'number', required: false, description: 'Бууны дугаар (default: 1)', example: '1' },
+      { name: 'amount', type: 'number', required: false, description: 'Төлөх дүн (₮) — kwh эсвэл amount заавал', example: '30000' },
+      { name: 'kwh', type: 'number', required: false, description: 'Цэнэглэх хэмжээ (кВт·ц)', example: '30' },
+      { name: 'power_kw', type: 'number', required: false, description: 'Машины/хошууны чадал (кВт)', example: '60' },
+    ],
+    codeSnippets: {
+      curl: `curl -X POST "https://eplug.mn/api/partner/price" \\
+  -H "Authorization: Bearer <accessToken>" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "cpId": "CP001", "connectorId": 1, "amount": 50000 }'`,
+      nodejs: `const res = await fetch('https://eplug.mn/api/partner/price', {
+  method: 'POST',
+  headers: { 'Authorization': \`Bearer \${accessToken}\`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ cpId: 'CP001', connectorId: 1, amount: 50000 })
+});
+const estimate = await res.json();`,
+      python: `res = requests.post(
+    "https://eplug.mn/api/partner/price",
+    headers={"Authorization": f"Bearer {access_token}"},
+    json={"cpId": "CP001", "connectorId": 1, "amount": 50000}
+)`,
+    },
+    responses: [
+      {
+        status: 200,
+        title: '200 OK — Тооцоолол',
+        description: 'Цагийн бүсээр задалсан урьдчилсан тооцоолол.',
+        body: {
+          amount: 50000,
+          kwh: 50,
+          time: 50,
+          currency: 'MNT',
+          power_kw: 60,
+          price_now: 1000,
+          price_min: 700,
+          price_max: 1000,
+          breakdown: [
+            {
+              from: '2026-12-01T13:00:00.000Z',
+              to: '2026-12-01T13:50:00.000Z',
+              period: '17:00–22:00',
+              kw_price: 1000,
+              kwh: 50,
+              amount: 50000,
+            },
+          ],
+          assumed_start_price: false,
+          truncated: false,
+        },
+      },
+      {
+        status: 400,
+        title: '400 PRICE_NOT_SET',
+        description: 'Станцад тариф тохируулаагүй үед.',
+        body: { error: 'Станцад тариф тохируулаагүй байна', code: 'PRICE_NOT_SET' },
+      },
+    ],
+  },
+  {
+    id: 'put-webhook',
+    type: 'endpoint',
+    category: 'webhooks',
+    categoryLabel: 'Webhook & Бодит цаг',
+    title: 'Webhook URL бүртгэх (HMAC-SHA256)',
+    summary: 'Сессийн төлөв, тоолуур болон хошууны статусыг бодит цагт хүлээн авах URL тохируулна.',
+    method: 'PUT',
+    path: '/api/partner/webhook',
+    authRequired: true,
+    description:
+      'Таны сервер рүү session.started, session.updated (≥30 сек тутамд), session.stopped, session.failed, connector.status event-үүдийг POST хүсэлтээр илгээнэ. Хүсэлт бүр X-Eplug-Signature: sha256=<HMAC-SHA256(secret, raw_body)> header-тэй байна. 2xx буцаахгүй бол 1м, 5м, 30м, 2ц дарааллаар дахин оролдоно.',
+    bodyParams: [
+      { name: 'url', type: 'string', required: true, description: 'HTTPS Webhook хүлээн авах хаяг', example: 'https://api.chargex.mn/ev/webhook/eplug' },
+      {
+        name: 'events',
+        type: 'string[]',
+        required: false,
+        description: 'Хүлээн авах event жагсаалт (хоосон бол бүх 5 event идэвхжинэ)',
+        example: '["session.started","session.updated","session.stopped","session.failed","connector.status"]',
+      },
+    ],
+    codeSnippets: {
+      curl: `curl -X PUT "https://eplug.mn/api/partner/webhook" \\
+  -H "Authorization: Bearer <accessToken>" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "url": "https://api.chargex.mn/ev/webhook/eplug" }'`,
+      nodejs: `const res = await fetch('https://eplug.mn/api/partner/webhook', {
+  method: 'PUT',
+  headers: { 'Authorization': \`Bearer \${accessToken}\`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ url: 'https://api.chargex.mn/ev/webhook/eplug' })
+});
+const { secret } = await res.json(); // X-Eplug-Signature шалгахад хадгална`,
+      python: `res = requests.put(
+    "https://eplug.mn/api/partner/webhook",
+    headers={"Authorization": f"Bearer {access_token}"},
+    json={"url": "https://api.chargex.mn/ev/webhook/eplug"}
+)
+secret = res.json()["secret"]`,
+    },
+    responses: [
+      {
+        status: 200,
+        title: '200 OK — Бүртгэгдсэн',
+        description: 'Webhook хаяг болон HMAC secret.',
+        body: {
+          ok: true,
+          url: 'https://api.chargex.mn/ev/webhook/eplug',
+          events: ['session.started', 'session.updated', 'session.stopped', 'session.failed', 'connector.status'],
+          secret: '9f4b2c1a...hmac_secret',
         },
       },
     ],
