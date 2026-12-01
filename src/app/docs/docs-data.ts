@@ -1279,9 +1279,15 @@ const estimate = await res.json();`,
     path: '/api/partner/webhook',
     authRequired: true,
     description:
-      'Таны сервер рүү session.started, session.updated (≥30 сек тутамд), session.stopped, session.failed, connector.status event-үүдийг POST хүсэлтээр илгээнэ. Хүсэлт бүр X-Eplug-Signature: sha256=<HMAC-SHA256(secret, raw_body)> header-тэй байна. 2xx буцаахгүй бол 1м, 5м, 30м, 2ц дарааллаар дахин оролдоно.',
+      'Мерчант бүр өөрийн accessToken-оор өөрийн серверийн бодит HTTPS Webhook хаягаа бүртгүүлнэ (зөвхөн танай мерчантын эхлүүлсэн сесс болон зөвшөөрөгдсөн станцын event-үүд очно). Таны сервер рүү session.started, session.updated (≥30 сек тутамд), session.stopped, session.failed, connector.status event-үүдийг POST хүсэлтээр илгээнэ. Хүсэлт бүр X-Eplug-Signature: sha256=<HMAC-SHA256(secret, raw_body)> header-тэй байна. 2xx буцаахгүй бол 1м, 5м, 30м, 2ц дарааллаар дахин оролдоно.',
     bodyParams: [
-      { name: 'url', type: 'string', required: true, description: 'HTTPS Webhook хүлээн авах хаяг', example: 'https://api.partner.mn/webhooks/eplug' },
+      {
+        name: 'url',
+        type: 'string',
+        required: true,
+        description: 'Танай серверийн бодит HTTPS Webhook хүлээн авах URL (жишээ хаягийг өөрийнхөөрөө солино уу)',
+        example: 'https://api.partner.mn/webhooks/eplug',
+      },
       {
         name: 'events',
         type: 'string[]',
