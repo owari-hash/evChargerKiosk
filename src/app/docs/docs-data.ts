@@ -1328,5 +1328,168 @@ secret = res.json()["secret"]`,
       },
     ],
   },
+  {
+    id: 'webhook-events',
+    type: 'guide',
+    category: 'webhooks',
+    categoryLabel: 'Webhook & Бодит цаг',
+    title: 'Webhook Event Payloads & Гарын үсэг',
+    badge: 'Шинэ',
+    summary: 'Event бүрийн илгээх JSON бүтэц болон X-Eplug-Signature (HMAC-SHA256) шалгах жишээ.',
+    description:
+      'Eplug CSMS нь таны бүртгүүлсэн HTTPS хаяг руу доорх 5 төрлийн event-ийг POST хүсэлтээр илгээнэ. Хүсэлт бүр X-Eplug-Signature, X-Eplug-Event, X-Eplug-Event-Id header-тэй байна.',
+    table: {
+      head: ['Event', 'Хэзээ илгээх'],
+      rows: [
+        ['session.started', 'Станц StartTransaction хүлээн авсан үед'],
+        ['session.updated', 'MeterValues ирэх бүрд (дор хаяж 30 сек тутамд)'],
+        ['session.stopped', 'StopTransaction — эцсийн дүн, price_breakdown задаргаатай'],
+        ['session.failed', 'Станц start-ийг татгалзсан эсвэл timeout болсон үед'],
+        ['connector.status', 'StatusNotification (Available, Preparing, Charging, Faulted, Unavailable)'],
+      ],
+    },
+    codeSnippets: {
+      curl: `# Webhook Headers:
+X-Eplug-Event: session.updated
+X-Eplug-Event-Id: evt_7f3a1c2b9e10
+X-Eplug-Signature: sha256=<HMAC-SHA256(secret, raw_body)>`,
+      nodejs: `import crypto from 'node:crypto';
+
+function verifyEplugSignature(rawBody: string, headerSig: string, secret: string): boolean {
+  const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex');
+  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(headerSig));
+}`,
+      python: `import hmac, hashlib
+
+def verify_eplug_signature(raw_body: bytes, header_sig: str, secret: str) -> bool:
+    expected = "sha256=" + hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, header_sig)`,
+    },
+    responses: [
+      {
+        status: 200,
+        title: 'session.started',
+        description: 'Цэнэглэлт эхэлсэн үед илгээх payload.',
+        body: {
+          event: 'session.started',
+          event_id: 'evt_1a2b3c4d5e6f',
+          sent_at: '2026-12-01T12:02:24.000Z',
+          data: {
+            transactionId: 10842,
+            client_ref: 'INV-20261201-0042',
+            cpId: 'CP001',
+            connectorId: 1,
+            status: 'running',
+            started_at: '2026-12-01T12:02:23.389Z',
+            stopped_at: null,
+            total_kwh: 0,
+            total_minutes: 0,
+            total_amount: 0,
+            price_now: 1500,
+            stop_price: 31000,
+            stop_kw: null,
+            battery: { start: 23, now: 23 },
+            stop_reason: null,
+          },
+        },
+      },
+      {
+        status: 201,
+        title: 'session.updated',
+        description: 'Цэнэглэж байх үед (≥30 сек тутамд) илгээх payload.',
+        body: {
+          event: 'session.updated',
+          event_id: 'evt_7f3a1c2b9e10',
+          sent_at: '2026-12-01T12:20:00.000Z',
+          data: {
+            transactionId: 10842,
+            client_ref: 'INV-20261201-0042',
+            cpId: 'CP001',
+            connectorId: 1,
+            status: 'running',
+            started_at: '2026-12-01T12:02:23.389Z',
+            stopped_at: null,
+            total_kwh: 7.42,
+            total_minutes: 18,
+            total_amount: 11130,
+            price_now: 1500,
+            stop_price: 31000,
+            stop_kw: null,
+            battery: { start: 23, now: 41 },
+            stop_reason: null,
+          },
+        },
+      },
+      {
+        status: 202,
+        title: 'session.stopped',
+        description: 'Цэнэглэлт дууссаны дараа эцсийн дүн болон задаргаатай илгээх payload.',
+        body: {
+          event: 'session.stopped',
+          event_id: 'evt_9d8c7b6a5f4e',
+          sent_at: '2026-12-01T13:00:06.000Z',
+          data: {
+            transactionId: 10842,
+            client_ref: 'INV-20261201-0042',
+            cpId: 'CP001',
+            connectorId: 1,
+            status: 'stopped',
+            started_at: '2026-12-01T12:02:23.389Z',
+            stopped_at: '2026-12-01T13:00:05.000Z',
+            total_kwh: 20.67,
+            total_minutes: 58,
+            total_amount: 31000,
+            stop_reason: 'LimitReached',
+            tariff: { id: 'TRF-CP001', name: 'Цагийн тариф' },
+            price_breakdown: [
+              {
+                from: '2026-12-01T12:02:23.389Z',
+                to: '2026-12-01T13:00:05.000Z',
+                period: '18:00–22:00',
+                kw_price: 1500,
+                kwh: 20.67,
+                amount: 31000,
+              },
+            ],
+            price_adjusted: { by: 'stop_price', real_kwh: 20.71, real_amount: 31060 },
+            battery: { start: 23, now: 68 },
+          },
+        },
+      },
+      {
+        status: 400,
+        title: 'session.failed',
+        description: 'Цэнэглэлт эхлүүлэх команд татгалзагдсан эсвэл timeout болсон үед.',
+        body: {
+          event: 'session.failed',
+          event_id: 'evt_4e5f6a7b8c9d',
+          sent_at: '2026-12-01T12:02:35.000Z',
+          data: {
+            client_ref: 'INV-20261201-0042',
+            cpId: 'CP001',
+            connectorId: 1,
+            status: 'failed',
+            reason: 'Rejected',
+          },
+        },
+      },
+      {
+        status: 204,
+        title: 'connector.status',
+        description: 'Хошууны статус солигдох бүрд илгээх payload.',
+        body: {
+          event: 'connector.status',
+          event_id: 'evt_2b3c4d5e6f7a',
+          sent_at: '2026-12-01T12:01:10.000Z',
+          data: {
+            cpId: 'CP001',
+            connectorId: 1,
+            status: 'Preparing',
+            errorCode: 'NoError',
+          },
+        },
+      },
+    ],
+  },
 ];
 
