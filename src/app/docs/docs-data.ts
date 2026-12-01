@@ -1243,7 +1243,7 @@ const estimate = await res.json();`,
     description:
       'Таны сервер рүү session.started, session.updated (≥30 сек тутамд), session.stopped, session.failed, connector.status event-үүдийг POST хүсэлтээр илгээнэ. Хүсэлт бүр X-Eplug-Signature: sha256=<HMAC-SHA256(secret, raw_body)> header-тэй байна. 2xx буцаахгүй бол 1м, 5м, 30м, 2ц дарааллаар дахин оролдоно.',
     bodyParams: [
-      { name: 'url', type: 'string', required: true, description: 'HTTPS Webhook хүлээн авах хаяг', example: 'https://api.chargex.mn/ev/webhook/eplug' },
+      { name: 'url', type: 'string', required: true, description: 'HTTPS Webhook хүлээн авах хаяг', example: 'https://api.partner.mn/webhooks/eplug' },
       {
         name: 'events',
         type: 'string[]',
@@ -1256,17 +1256,17 @@ const estimate = await res.json();`,
       curl: `curl -X PUT "https://eplug.mn/api/partner/webhook" \\
   -H "Authorization: Bearer <accessToken>" \\
   -H "Content-Type: application/json" \\
-  -d '{ "url": "https://api.chargex.mn/ev/webhook/eplug" }'`,
+  -d '{ "url": "https://api.partner.mn/webhooks/eplug" }'`,
       nodejs: `const res = await fetch('https://eplug.mn/api/partner/webhook', {
   method: 'PUT',
   headers: { 'Authorization': \`Bearer \${accessToken}\`, 'Content-Type': 'application/json' },
-  body: JSON.stringify({ url: 'https://api.chargex.mn/ev/webhook/eplug' })
+  body: JSON.stringify({ url: 'https://api.partner.mn/webhooks/eplug' })
 });
 const { secret } = await res.json(); // X-Eplug-Signature шалгахад хадгална`,
       python: `res = requests.put(
     "https://eplug.mn/api/partner/webhook",
     headers={"Authorization": f"Bearer {access_token}"},
-    json={"url": "https://api.chargex.mn/ev/webhook/eplug"}
+    json={"url": "https://api.partner.mn/webhooks/eplug"}
 )
 secret = res.json()["secret"]`,
     },
@@ -1277,7 +1277,7 @@ secret = res.json()["secret"]`,
         description: 'Webhook хаяг болон HMAC secret.',
         body: {
           ok: true,
-          url: 'https://api.chargex.mn/ev/webhook/eplug',
+          url: 'https://api.partner.mn/webhooks/eplug',
           events: ['session.started', 'session.updated', 'session.stopped', 'session.failed', 'connector.status'],
           secret: '9f4b2c1a...hmac_secret',
         },
