@@ -290,7 +290,11 @@ export function resolveTariffNow(
     : [];
   const defaultRate = station.defaultTariffPerKwh;
   const totalCoveredMinutes = zones.reduce(
-    (sum, z) => sum + Math.max(0, z.endMinute - z.startMinute),
+    (sum, z) =>
+      sum +
+      (z.endMinute > z.startMinute
+        ? z.endMinute - z.startMinute
+        : 1440 - z.startMinute + z.endMinute),
     0,
   );
   const coversFullDay = totalCoveredMinutes >= 1440;
@@ -307,7 +311,11 @@ export function resolveTariffNow(
   }
 
   const activeZone =
-    zones.find((z) => minuteOfDay >= z.startMinute && minuteOfDay < z.endMinute) ?? null;
+    zones.find((z) =>
+      z.startMinute < z.endMinute
+        ? minuteOfDay >= z.startMinute && minuteOfDay < z.endMinute
+        : minuteOfDay >= z.startMinute || minuteOfDay < z.endMinute,
+    ) ?? null;
   const currentPrice = activeZone
     ? activeZone.tariffPerKwh
     : (defaultRate ?? station.tariffPerKwh);
