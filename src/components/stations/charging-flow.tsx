@@ -383,6 +383,12 @@ export function ChargingFlow({
       ? String(initialConnectorId)
       : '',
   );
+  useEffect(() => {
+    if (initialConnectorId === undefined) return;
+    const isFree = freeConnectors(live.connectors).some((c) => c.connectorId === initialConnectorId);
+    setConnectorId(isFree ? String(initialConnectorId) : '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialConnectorId]);
   // A chosen gun that someone else has since taken no longer counts. From a
   // QR sticker it is always the scanned gun, picked again as soon as it frees.
   const chosenId = connectorId || (qrMode ? String(initialConnectorId) : '');
@@ -1071,9 +1077,11 @@ export function ChargingFlow({
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" variant="secondary" size="sm" onClick={() => void unlock()} loading={busy}>
-                  {t.unlockNow}
-                </Button>
+                {session.transactionId > 0 && (
+                  <Button type="button" variant="secondary" size="sm" onClick={() => void unlock()} loading={busy}>
+                    {t.unlockNow}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="secondary"

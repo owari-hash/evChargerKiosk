@@ -174,6 +174,7 @@ export default async function StationPage(props: PageProps<'/stations/[id]'>) {
 
       <div className="mt-5">
         <ChargingFlow
+          key={`${station.id}:${initialConnectorId ?? ''}`}
           stationId={station.id}
           connectors={station.connectors}
           availability={station.availability}
