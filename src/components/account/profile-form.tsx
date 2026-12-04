@@ -95,7 +95,7 @@ function DevValue({ label, value, caveat }: { label: string; value: string; cave
   );
 }
 
-const SHOW_EBARIMT_SECTION = false; // Temporarily hidden from user profile
+const SHOW_EBARIMT_SECTION = true;
 
 export function ProfileForm({ user }: ProfileFormProps) {
   const { d } = useI18n();
@@ -157,6 +157,47 @@ export function ProfileForm({ user }: ProfileFormProps) {
     setError('');
   }
 
+  const [ebarimtLookup, setEbarimtLookup] = useState<{ busy?: boolean; error?: string; hint?: string }>({});
+
+  /** Хялбар бүртгэл: asks e-Barimt for the code registered to the driver's own
+   * (SMS-verified) phone number and fills the field. Saving stays with the form. */
+  async function lookupEbarimtByPhone() {
+    setEbarimtLookup({ busy: true });
+    setEbarimtStatus({});
+    try {
+      const res = await fetch('/app-api/account/ebarimt/lookup', { cache: 'no-store' });
+      const data = (await res.json().catch(() => ({}))) as {
+        found?: boolean;
+        customerNo?: string;
+        masked?: string;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setEbarimtLookup({ error: data.error || 'Хайхад алдаа гарлаа' });
+        return;
+      }
+      if (!data.found) {
+        setEbarimtLookup({ error: data.message || 'Энэ дугаараар И-Баримтад бүртгэл олдсонгүй.' });
+        return;
+      }
+      // e-Barimt may only reveal a masked code ("11***475"): the account
+      // exists, and the driver types the full code.
+      if (!data.customerNo) {
+        setEbarimtLookup({
+          hint: `Та И-Баримтад бүртгэлтэй байна (${data.masked ?? ''}). Бүтэн кодоо оруулаад хадгална уу.`,
+        });
+        return;
+      }
+      setEbarimtLookup({});
+      touched();
+      setEbarimtCustomerNo(data.customerNo);
+      checkEbarimtCode(data.customerNo);
+    } catch {
+      setEbarimtLookup({ error: 'Сүлжээний холболт амжилтгүй боллоо' });
+    }
+  }
+
   async function checkEbarimtCode(codeToCheck?: string) {
     const target = (codeToCheck ?? ebarimtCustomerNo).trim();
     if (!target) {
@@ -210,9 +251,9 @@ export function ProfileForm({ user }: ProfileFormProps) {
 
     const trimmedEbarimt = SHOW_EBARIMT_SECTION ? ebarimtCustomerNo.trim() : '';
     if (trimmedEbarimt) {
-      if (!/^\d{7,12}$/.test(trimmedEbarimt)) {
+      if (!/^\d{8,9}$/.test(trimmedEbarimt)) {
         setFields({
-          ebarimtCustomerNo: 'И-Баримтын хэрэглэгчийн код 8 оронтой тоо (эсвэл байгууллагын ТТД/Регистр) байх ёстой.',
+          ebarimtCustomerNo: 'И-Баримтын хэрэглэгчийн код 8-9 оронтой тоо байх ёстой.',
         });
         setSaving(false);
         return;
@@ -233,7 +274,7 @@ export function ProfileForm({ user }: ProfileFormProps) {
       ];
       if (bogusCodes.includes(trimmedEbarimt)) {
         setFields({
-          ebarimtCustomerNo: 'Хүчингүй код байна. Өөрийн Ebarimt систем дэх бодит 8 оронтой кодоо оруулна уу.',
+          ebarimtCustomerNo: 'Хүчингүй код байна. Өөрийн Ebarimt систем дэх бодит 8-9 оронтой кодоо оруулна уу.',
         });
         setSaving(false);
         return;
@@ -649,7 +690,8 @@ export function ProfileForm({ user }: ProfileFormProps) {
                     id="profile-ebarimt-customer-no"
                     name="ebarimtCustomerNo"
                     value={ebarimtCustomerNo}
-                    maxLength={12}
+                    maxLength={9}
+                    inputMode="numeric"
                     placeholder={d.account.profile.ebarimtCustomerNoPlaceholder}
                     aria-invalid={fields.ebarimtCustomerNo ? true : undefined}
                     aria-describedby={describedBy('profile-ebarimt-customer-no', fields.ebarimtCustomerNo, false)}
@@ -719,26 +761,24 @@ export function ProfileForm({ user }: ProfileFormProps) {
                 </div>
               )}
 
-              {(() => {
-                const phone8 = (account.phone || '').replace(/\D/g, '').slice(-8);
-                if (phone8.length === 8 && ebarimtCustomerNo !== phone8) {
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        touched();
-                        setEbarimtCustomerNo(phone8);
-                        checkEbarimtCode(phone8);
-                      }}
-                      className="inline-flex items-center gap-1 text-xs text-brand hover:underline"
-                    >
-                      <span>💡 Баталгаажсан дугаараа ашиглах:</span>
-                      <span className="font-semibold">{phone8}</span>
-                    </button>
-                  );
-                }
-                return null;
-              })()}
+              {account.phone && (
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={lookupEbarimtByPhone}
+                    disabled={ebarimtLookup.busy}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline disabled:opacity-60"
+                  >
+                    {ebarimtLookup.busy ? 'Хайж байна...' : 'Утасны дугаараараа кодоо хайх'}
+                  </button>
+                  {ebarimtLookup.error && (
+                    <p className="text-xs font-medium text-danger">{ebarimtLookup.error}</p>
+                  )}
+                  {ebarimtLookup.hint && (
+                    <p className="text-xs font-medium text-brand-strong">{ebarimtLookup.hint}</p>
+                  )}
+                </div>
+              )}
                 </div>
               </div>
               )}
