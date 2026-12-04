@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button, Field, Input } from '@/components/ui';
 import { useToastMessage } from '@/lib/use-toast-message';
@@ -11,6 +12,7 @@ interface GuestAuthFlowProps {
 }
 
 export function GuestAuthFlow({ returnTo, onSuccess }: GuestAuthFlowProps) {
+  const router = useRouter();
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'phone' | 'code'>('phone');
@@ -110,6 +112,7 @@ export function GuestAuthFlow({ returnTo, onSuccess }: GuestAuthFlowProps) {
         throw new Error(data.error || 'Баталгаажуулах код буруу эсвэл хугацаа нь дууссан байна');
       }
 
+      router.refresh();
       onSuccess();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Баталгаажуулалт амжилтгүй боллоо');

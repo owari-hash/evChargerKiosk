@@ -10,6 +10,7 @@ import { ToastHost } from '@/components/toast-host';
 import { TopUpResultOverlay } from '@/components/wallet/topup-result-overlay';
 import { UserScope } from '@/components/user-scope';
 import { AnnouncementModal } from '@/components/announcement-modal';
+import { TermsAcceptanceModal } from '@/components/terms-acceptance-modal';
 import { AnalyticsTracker } from '@/components/analytics-tracker';
 import { GoogleAnalytics } from '@/components/google-analytics';
 import { MetaPixel } from '@/components/meta-pixel';
@@ -100,6 +101,9 @@ export default async function RootLayout({ children }: LayoutProps<'/'>) {
             </>
           ) : null}
           <AnnouncementModal key={`news-${user?.id ?? 'guest'}`} userId={user?.id ?? null} />
+          {user && !user.termsAccepted ? (
+            <TermsAcceptanceModal key={`terms-${user.id}`} user={user} />
+          ) : null}
           <AnalyticsTracker />
           <GoogleAnalytics />
           <MetaPixel />

@@ -1,61 +1,96 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import type { ReactNode } from 'react';
-import { Alert, Card, CardBody } from '@/components/ui';
-import { publicEnv } from '@/lib/env';
-import { format, getTranslations, type Dictionary } from '@/lib/i18n';
+import { Card, CardBody } from '@/components/ui';
+import { getTranslations } from '@/lib/i18n';
+import { TERMS_OF_SERVICE } from '@/lib/terms-content';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { d } = await getTranslations();
-  return { title: d.terms.metaTitle, description: d.terms.metaDescription };
-}
-
-/** The numbered clauses, in order. Paragraphs within a clause are separate keys. */
-function sections(d: Dictionary, brand: string): Array<{ heading: string; body: ReactNode }> {
-  const t = d.terms;
-  return [
-    { heading: t.s1, body: [format(t.s1a, { brand }), t.s1b] },
-    { heading: t.s2, body: [t.s2a, t.s2b] },
-    { heading: t.s3, body: [t.s3a, t.s3b] },
-    { heading: t.s4, body: [t.s4a, t.s4b] },
-    { heading: t.s5, body: [t.s5a, t.s5b, t.s5c] },
-    { heading: t.s6, body: [t.s6a] },
-    { heading: t.s7, body: [t.s7a] },
-    { heading: t.s8, body: [t.s8a] },
-    { heading: t.s9, body: [t.s9a] },
-    { heading: t.s10, body: [t.s10a] },
-  ].map((section) => ({
-    heading: section.heading,
-    body: (section.body as string[]).map((paragraph, index) => <p key={index}>{paragraph}</p>),
-  }));
+  return {
+    title: TERMS_OF_SERVICE.title,
+    description: TERMS_OF_SERVICE.intro[0],
+  };
 }
 
 export default async function TermsPage() {
   const { d } = await getTranslations();
-  const brand = publicEnv.brandName;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:py-14">
       <div className="max-w-3xl">
-        <Alert tone="warning" title={d.terms.draftTitle}>
-          {d.terms.draftBody}
-        </Alert>
-
-        <header className="mt-8">
-          <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-            {d.terms.title}
+        <header>
+          <p className="text-xs font-semibold uppercase tracking-wider text-brand">
+            {TERMS_OF_SERVICE.organization}
+          </p>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+            {TERMS_OF_SERVICE.title}
           </h1>
-          <p className="mt-3 text-base text-muted">{format(d.terms.intro, { brand })}</p>
+          <div className="mt-4 space-y-3 text-sm leading-relaxed text-muted">
+            {TERMS_OF_SERVICE.intro.map((paragraph, index) => (
+              <p key={index}>{paragraph}</p>
+            ))}
+          </div>
         </header>
 
         <Card className="mt-8">
+          <CardBody className="py-5">
+            <h2 className="text-base font-semibold text-foreground">
+              {TERMS_OF_SERVICE.shortTitle}
+            </h2>
+            <div className="mt-3 overflow-hidden rounded-xl border border-border">
+              <table className="w-full text-sm">
+                <tbody className="divide-y divide-border">
+                  {TERMS_OF_SERVICE.summaryRows.map(([label, value]) => (
+                    <tr key={label}>
+                      <td className="bg-surface-muted/40 px-4 py-2.5 text-muted">{label}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold text-foreground">{value}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-3 text-xs text-muted">{TERMS_OF_SERVICE.summaryNote}</p>
+          </CardBody>
+        </Card>
+
+        <Card className="mt-6">
           <CardBody className="space-y-8 py-6">
-            {sections(d, brand).map((section, index) => (
+            {TERMS_OF_SERVICE.sections.map((section, index) => (
               <section key={section.heading} className="space-y-3">
-                <h2 className="text-lg font-semibold text-foreground">
+                <h2 className="text-base font-semibold text-foreground sm:text-lg">
                   {index + 1}. {section.heading}
                 </h2>
-                <div className="space-y-3 text-sm leading-relaxed text-muted">{section.body}</div>
+                <div className="space-y-3 text-sm leading-relaxed text-muted">
+                  {section.paragraphs.map((paragraph, pIndex) => (
+                    <p key={pIndex}>{paragraph}</p>
+                  ))}
+                </div>
+                {section.table ? (
+                  <div className="mt-4 space-y-2">
+                    <p className="text-xs font-medium text-foreground">{section.table.caption}</p>
+                    <div className="overflow-x-auto rounded-xl border border-border">
+                      <table className="w-full text-xs sm:text-sm">
+                        <thead className="bg-surface-muted/60 text-left text-foreground">
+                          <tr>
+                            {section.table.headers.map((header) => (
+                              <th key={header} className="px-3 py-2 font-semibold">
+                                {header}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border text-muted">
+                          {section.table.rows.map((row) => (
+                            <tr key={row[0]}>
+                              <td className="px-3 py-2 font-medium text-foreground">{row[0]}</td>
+                              <td className="px-3 py-2">{row[1]}</td>
+                              <td className="px-3 py-2">{row[2]}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : null}
               </section>
             ))}
           </CardBody>

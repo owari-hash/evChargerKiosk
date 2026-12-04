@@ -171,6 +171,10 @@ export interface PublicUser {
   /** 8-digit E-Barimt user code or phone number for automatic easy registration. */
   ebarimtCustomerNo?: string;
   locale: string;
+  /** True when the driver has accepted the current Terms of Service version. */
+  termsAccepted?: boolean;
+  termsVersion?: string;
+  termsAcceptedAt?: string;
   createdAt: string;
   lastLoginAt?: string;
   /** First-run guides this account has not finished yet, e.g. 'app', 'web'. Absent on older APIs. */
