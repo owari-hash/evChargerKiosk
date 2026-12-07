@@ -46,7 +46,14 @@ const PRESETS: PresetCall[] = [
     hint: 'Зөвшөөрөгдсөн цэнэглэгч станцуудын онлайн төлөв, холбогч буунуудын бэлэн байдлыг авна.',
   },
   {
-    label: '4. Start Session (Цэнэглэлт эхлүүлэх)',
+    label: '4. Scan QR (QR наалт унших)',
+    method: 'GET',
+    path: '/api/partner/connectors/K7M4Q2',
+    needsAuth: true,
+    hint: 'QR наалт https://eplug.mn/c/K7M4Q2-ийн кодыг тайлж cpId, connectorId, хошууны төлөв, үнийг авна. Дараагийн алхамд эдгээрээр цэнэглэлт эхлүүлнэ.',
+  },
+  {
+    label: '5. Start Session (Цэнэглэлт эхлүүлэх)',
     method: 'POST',
     path: '/api/partner/sessions/start',
     needsAuth: true,
@@ -58,14 +65,14 @@ const PRESETS: PresetCall[] = [
     hint: 'CP-SIM-01 станцын 1-р буун дээр цэнэглэлт алсаас эхлүүлнэ.',
   },
   {
-    label: '5. Active Sessions (Идэвхтэй сесс)',
+    label: '6. Active Sessions (Идэвхтэй сесс)',
     method: 'GET',
     path: '/api/partner/sessions/active',
     needsAuth: true,
     hint: 'Одоо яг явагдаж буй цэнэглэлтүүдийн кВтц зарцуулалт болон өнгөрсөн хугацааг харна.',
   },
   {
-    label: '6. Stop Session (Цэнэглэлт зогсоох)',
+    label: '7. Stop Session (Цэнэглэлт зогсоох)',
     method: 'POST',
     path: '/api/partner/sessions/stop',
     needsAuth: true,
@@ -75,13 +82,17 @@ const PRESETS: PresetCall[] = [
     hint: 'Явагдаж буй цэнэглэлтийн сессийг зогсоож тоолуурыг хаана.',
   },
   {
-    label: '7. Session Detail (Сессийн тайлан)',
+    label: '8. Session Detail (Сессийн тайлан)',
     method: 'GET',
     path: '/api/partner/sessions/9101',
     needsAuth: true,
     hint: 'Тухайн цэнэглэлтийн нийт цэнэглэсэн кВтц, зарцуулсан минут болон зогссон шалтгааныг авна.',
   },
 ];
+
+// Found by path, not by position, so adding a preset cannot point a shortcut at the wrong call.
+const START_PRESET = PRESETS.findIndex((p) => p.path.endsWith('/sessions/start'));
+const STOP_PRESET = PRESETS.findIndex((p) => p.path.endsWith('/sessions/stop'));
 
 export function SandboxView() {
   const [state, setState] = useState<SimState>(INITIAL_SIM_STATE);
@@ -552,7 +563,7 @@ export function SandboxView() {
                   {/* Stop shortcut */}
                   <button
                     onClick={() => {
-                      applyPreset(PRESETS[5], 5);
+                      applyPreset(PRESETS[STOP_PRESET], STOP_PRESET);
                       // Auto-fill body
                       setRequestBodyText(
                         JSON.stringify({ transactionId: activeSessionOnPlug1.transactionId }, null, 2),
@@ -570,7 +581,7 @@ export function SandboxView() {
                   </span>
                   <button
                     onClick={() => {
-                      applyPreset(PRESETS[3], 3);
+                      applyPreset(PRESETS[START_PRESET], START_PRESET);
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand/10 hover:bg-brand/20 text-brand border border-brand/30 text-xs font-bold transition active:scale-95"
                   >

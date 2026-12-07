@@ -599,6 +599,11 @@ print("Allowed Scopes:", me["allowedScopes"])`,
       { name: 'vendor', type: 'string', description: 'Үйлдвэрлэгч' },
       { name: 'model', type: 'string', description: 'Загвар' },
       { name: 'connectors', type: 'array', description: 'Холбогч буунуудын жагсаалт (төрөл, статус, чадал)' },
+      {
+        name: 'connectors[].code',
+        type: 'string | null',
+        description: 'Тухайн хошууны QR наалтын код (https://eplug.mn/c/<code>). Кодыг өөрийн талд шууд тааруулахад ашиглана.',
+      },
     ],
     codeSnippets: {
       curl: `curl -X GET "https://eplug.mn/api/partner/stations?status=online" \\
@@ -654,6 +659,7 @@ for st in stations:
               connectors: [
                 {
                   connectorId: 1,
+                  code: 'CXQ57S',
                   type: 'GBT_DC',
                   currentType: 'DC',
                   powerKw: 120,
@@ -664,6 +670,7 @@ for st in stations:
                 },
                 {
                   connectorId: 2,
+                  code: 'SARC8X',
                   type: 'GBT_DC',
                   currentType: 'DC',
                   powerKw: 120,
@@ -753,6 +760,7 @@ print("Station status:", station["isOnline"])`,
           connectors: [
             {
               connectorId: 1,
+              code: 'CXQ57S',
               type: 'GBT_DC',
               currentType: 'DC',
               powerKw: 120,
@@ -770,6 +778,219 @@ print("Station status:", station["isOnline"])`,
         description: 'Станц олдсонгүй эсвэл хандах эрхгүй үед.',
         body: {
           error: 'Станц олдсонгүй',
+        },
+      },
+    ],
+  },
+
+  // ---------------------------------------------------------------------------
+  // 4b. QR STICKERS — scan an Eplug sticker inside a partner app
+  // ---------------------------------------------------------------------------
+  {
+    id: 'qr-sticker-flow',
+    type: 'guide',
+    category: 'qr',
+    categoryLabel: 'QR наалт уншуулах',
+    title: 'Eplug QR наалтаар цэнэглэлт эхлүүлэх',
+    badge: 'Шинэ',
+    summary:
+      'Танай апп Eplug-ийн QR наалтыг өөрийн скан хийгчээр уншиж, төлбөрөө өөрийн платформ дээр аваад цэнэглэлт эхлүүлэх урсгал.',
+    description:
+      'Eplug-ийн цэнэглэгч бүрийн хошуун (буу) дээр https://eplug.mn/c/<код> хаягтай QR наалт байдаг. Код нь 6 тэмдэгттэй, тухайн хошуунд байнга оноогдсон бөгөөд станцын нэр өөрчлөгдсөн ч солигдохгүй. Танай хэрэглэгч станц дээр очоод танай апп-аар энэ QR-г уншуулахад доорх 4 алхмаар цэнэглэлт эхэлнэ.',
+    paragraphs: [
+      '1. Скан: QR-аас https://eplug.mn/c/ гэж эхэлсэн хаяг уншигдвал сүүлийн 6 тэмдэгтийг (жишээ: CXQ57S) код болгон авна. Өөр хаяг бол Eplug-ийн наалт биш.',
+      '2. Код тайлах: GET /api/partner/connectors/{code} дуудаж станц, хошуу (cpId, connectorId), хошууны төлөв, одоогийн үнийг авна. Хэрэглэгчдээ станцын нэр, "Хошуу A/B", үнийг харуулна.',
+      '3. Төлбөр: Хошуу Available эсвэл Preparing төлөвтэй бол хэрэглэгчээс төлбөр, урьдчилгаа эсвэл баталгаажуулалтыг танай платформ дээр авна.',
+      '4. Эхлүүлэх: POST /api/partner/sessions/start-д 2-р алхмаас авсан cpId, connectorId-г яг тэр чигээр нь, давхардалгүй client_ref-тэй илгээнэ. Үргэлжлэл, эцсийн дүнг webhook эсвэл GET /api/partner/sessions/{id}-аар авна.',
+      'Хошуу A нь connectorId 1, хошуу B нь connectorId 2-той тэнцүү. Гэхдээ үүнийг өөрөө тааж бүү тооцоол — үргэлж кодоор тайлж авсан connectorId-г ашиглана.',
+      'Код тайлахад stations:read, цэнэглэлт эхлүүлэхэд sessions:control эрх хэрэгтэй. Танай мерчантад зөвшөөрөгдөөгүй станцын код 404 буцаана.',
+      'Сүлжээний саатлыг багасгах бол GET /api/partner/stations-ийн хариуны connectors[].code талбараар кодыг урьдчилан хадгалж болно. Гэхдээ эхлүүлэхийн өмнө төлөвийг заавал шинэчилнэ.',
+    ],
+    table: {
+      head: ['QR-аас уншигдсан утга', 'Код', 'Үр дүн'],
+      rows: [
+        ['https://eplug.mn/c/CXQ57S', 'CXQ57S', 'Тайлна → cpId, connectorId'],
+        ['https://eplug.mn/c/sarc8x', 'SARC8X', 'Жижиг үсэг зөвшөөрнө'],
+        ['https://example.com/abc', '—', 'Eplug-ийн наалт биш, дуудахгүй'],
+      ],
+    },
+    codeSnippets: {
+      curl: `# 1. QR-аас код салгах: https://eplug.mn/c/CXQ57S → CXQ57S
+# 2. Код тайлах
+curl -X GET "https://eplug.mn/api/partner/connectors/CXQ57S" \\
+  -H "Authorization: Bearer <accessToken>"
+
+# 3. (Танай платформ дээр төлбөр авна)
+
+# 4. Цэнэглэлт эхлүүлэх
+curl -X POST "https://eplug.mn/api/partner/sessions/start" \\
+  -H "Authorization: Bearer <accessToken>" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "cpId": "META", "connectorId": 1, "client_ref": "order-20261207-0001" }'`,
+      nodejs: `const BASE = 'https://eplug.mn/api/partner';
+const STICKER = /^https:\\/\\/eplug\\.mn\\/c\\/([A-Za-z0-9-]{6,8})\\/?$/;
+
+export async function startFromQr(scanned, accessToken, chargeCustomer) {
+  const m = STICKER.exec(scanned.trim());
+  if (!m) throw new Error('Eplug-ийн QR наалт биш байна');
+  const headers = { Authorization: \`Bearer \${accessToken}\` };
+
+  // 2. Код тайлах
+  const res = await fetch(\`\${BASE}/connectors/\${m[1]}\`, { headers });
+  if (res.status === 404) throw new Error('Энэ наалт олдсонгүй эсвэл эрхгүй');
+  const gun = await res.json();
+  if (!['Available', 'Preparing'].includes(gun.connector.status)) {
+    throw new Error('Хошуу одоогоор чөлөөгүй байна');
+  }
+
+  // 3. Танай платформ дээр төлбөр авна
+  const order = await chargeCustomer({ station: gun.station.name, pricePerKwh: gun.connector.price_now });
+
+  // 4. Цэнэглэлт эхлүүлэх
+  const start = await fetch(\`\${BASE}/sessions/start\`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cpId: gun.cpId, connectorId: gun.connectorId, client_ref: order.id }),
+  });
+  return start.json();
+}`,
+      python: `import re
+import requests
+
+BASE = "https://eplug.mn/api/partner"
+STICKER = re.compile(r"^https://eplug\\.mn/c/([A-Za-z0-9-]{6,8})/?$")
+
+def start_from_qr(scanned, access_token, charge_customer):
+    m = STICKER.match(scanned.strip())
+    if not m:
+        raise ValueError("Eplug-ийн QR наалт биш байна")
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    # 2. Код тайлах
+    res = requests.get(f"{BASE}/connectors/{m.group(1)}", headers=headers)
+    if res.status_code == 404:
+        raise ValueError("Энэ наалт олдсонгүй эсвэл эрхгүй")
+    gun = res.json()
+    if gun["connector"]["status"] not in ("Available", "Preparing"):
+        raise ValueError("Хошуу одоогоор чөлөөгүй байна")
+
+    # 3. Танай платформ дээр төлбөр авна
+    order = charge_customer(station=gun["station"]["name"], price_per_kwh=gun["connector"]["price_now"])
+
+    # 4. Цэнэглэлт эхлүүлэх
+    start = requests.post(
+        f"{BASE}/sessions/start",
+        headers=headers,
+        json={"cpId": gun["cpId"], "connectorId": gun["connectorId"], "client_ref": order["id"]},
+    )
+    return start.json()`,
+    },
+  },
+  {
+    id: 'get-connector-by-code',
+    type: 'endpoint',
+    category: 'qr',
+    categoryLabel: 'QR наалт уншуулах',
+    title: 'QR наалтын кодоор хошуу олох',
+    badge: 'Шинэ',
+    summary: 'Наалтын 6 тэмдэгттэй кодыг станц, хошуу (cpId, connectorId), төлөв, үнэ болгон тайлна.',
+    method: 'GET',
+    path: '/api/partner/connectors/:code',
+    scope: 'stations:read',
+    authRequired: true,
+    description:
+      'https://eplug.mn/c/<code> хаягийн сүүлийн хэсэг болох кодыг дамжуулна. Хариуны cpId, connectorId-г POST /api/partner/sessions/start-д шууд ашиглана. charger.mn-ээр дамжиж ажилладаг станцад ч мөн Eplug-ийн cpId-г буцаана — эхлүүлэх үед шилжүүлгийг Eplug өөрөө хийнэ.',
+    pathParams: [
+      {
+        name: 'code',
+        type: 'string',
+        required: true,
+        description: 'QR наалтын 6 тэмдэгттэй код. Жижиг үсэг, зай, зураасыг тооцохгүй.',
+        example: 'CXQ57S',
+      },
+    ],
+    responseFields: [
+      { name: 'code', type: 'string', description: 'Цэвэрлэсэн код (том үсгээр)' },
+      { name: 'cpId', type: 'string', description: 'sessions/start-д илгээх станцын дугаар' },
+      { name: 'connectorId', type: 'integer', description: 'sessions/start-д илгээх хошууны дугаар (A = 1, B = 2)' },
+      { name: 'station', type: 'object', description: 'Станцын нэр, хаяг, координат, онлайн эсэх' },
+      { name: 'connector', type: 'object', description: 'Хошууны төрөл, чадал, төлөв (status), одоогийн үнэ (price_now)' },
+      { name: 'tariffPerKwh', type: 'number', description: 'Одоогийн 1 кВтц-ийн үнэ (НӨАТ-тэй, ₮)' },
+      { name: 'tariff', type: 'object', description: 'Цагийн бүсчилсэн тарифын дэлгэрэнгүй' },
+    ],
+    codeSnippets: {
+      curl: `curl -X GET "https://eplug.mn/api/partner/connectors/CXQ57S" \\
+  -H "Authorization: Bearer <accessToken>"`,
+      nodejs: `const code = 'https://eplug.mn/c/CXQ57S'.split('/c/')[1];
+const res = await fetch(\`https://eplug.mn/api/partner/connectors/\${code}\`, {
+  headers: { 'Authorization': \`Bearer \${accessToken}\` }
+});
+const gun = await res.json();
+console.log(gun.station.name, gun.cpId, gun.connectorId, gun.connector.status);`,
+      python: `import requests
+
+code = "https://eplug.mn/c/CXQ57S".split("/c/")[1]
+res = requests.get(
+    f"https://eplug.mn/api/partner/connectors/{code}",
+    headers={"Authorization": f"Bearer {access_token}"}
+)
+gun = res.json()
+print(gun["station"]["name"], gun["cpId"], gun["connectorId"], gun["connector"]["status"])`,
+    },
+    responses: [
+      {
+        status: 200,
+        title: '200 OK — Хошуу олдлоо',
+        description: 'Наалтын код хаана байгааг буцаана.',
+        body: {
+          code: 'CXQ57S',
+          cpId: 'META',
+          connectorId: 1,
+          station: {
+            id: '6736342898fbb934821a',
+            cpId: 'META',
+            name: 'МЕТА ЦЕНТР - Барилгын материалын худалдааны төв',
+            address: 'WV6C+98V Bayangol, Нарны зам -16/5',
+            latitude: 47.9102,
+            longitude: 106.8854,
+            parkId: 'PRK-0012',
+            parkName: 'МЕТА ЦЕНТР',
+            isOnline: true,
+          },
+          connector: {
+            connectorId: 1,
+            code: 'CXQ57S',
+            type: 'GBT_DC',
+            currentType: 'DC',
+            powerKw: 120,
+            status: 'Available',
+            errorCode: 'NoError',
+            tariff_id: 'TRF-META',
+            price_now: 1000,
+          },
+          tariffPerKwh: 1000,
+          tariff: {
+            id: 'TRF-META',
+            name: 'Цагийн тариф',
+            currency: 'MNT',
+            price_now: 1000,
+          },
+        },
+      },
+      {
+        status: 404,
+        title: '404 Not Found',
+        description: 'Код олдоогүй, эсвэл тухайн станц танай мерчантад зөвшөөрөгдөөгүй (аль аль нь ижил хариу).',
+        body: {
+          error: 'Энэ код олдсонгүй эсвэл хандах эрхгүй байна',
+        },
+      },
+      {
+        status: 403,
+        title: '403 Forbidden',
+        description: 'Токенд stations:read эрх байхгүй.',
+        body: {
+          error: 'Энэ үйлдлийг хийх "stations:read" эрх олгогдоогүй байна',
         },
       },
     ],

@@ -11,6 +11,8 @@ export interface SimConnector {
   connectorType: string;
   status: 'Available' | 'Preparing' | 'Charging' | 'SuspendedEV' | 'Finishing' | 'Faulted';
   maxKw: number;
+  /** Code on this gun's QR sticker: https://eplug.mn/c/<code>. */
+  code: string;
 }
 
 export interface SimStation {
@@ -108,12 +110,14 @@ export const INITIAL_SIM_STATE: SimState = {
           connectorType: 'GBT_DC',
           status: 'Available',
           maxKw: 120,
+          code: 'K7M4Q2',
         },
         {
           connectorId: 2,
           connectorType: 'CCS2',
           status: 'Available',
           maxKw: 120,
+          code: 'R8T2WX',
         },
       ],
     },
@@ -131,6 +135,7 @@ export const INITIAL_SIM_STATE: SimState = {
           connectorType: 'CCS2',
           status: 'Available',
           maxKw: 160,
+          code: 'H3PZ9N',
         },
       ],
     },
@@ -253,6 +258,48 @@ export function executeSimApi(
         },
       };
       summary = `Profile retrieved for ${next.merchant.name}`;
+    }
+  }
+
+  // 4b. GET /api/partner/connectors/:code (QR sticker code → station + gun)
+  else if (request.method === 'GET' && normalizedPath.includes('/connectors/')) {
+    if (!authPassed) {
+      status = 401;
+      data = { error: 'Токен хүчингүй байна' };
+      summary = 'Auth error (401 Unauthorized)';
+    } else {
+      const raw = normalizedPath.split('/connectors/')[1] ?? '';
+      const code = decodeURIComponent(raw).trim().toUpperCase().replace(/[\s-]/g, '');
+      const station = next.stations.find((s) => s.connectors.some((c) => c.code === code));
+      const connector = station?.connectors.find((c) => c.code === code);
+      if (!station || !connector || !next.merchant.allowedStations.includes(station.cpId)) {
+        status = 404;
+        data = { error: 'Энэ код олдсонгүй эсвэл хандах эрхгүй байна' };
+        summary = `Sticker code not found: ${code || raw}`;
+      } else {
+        status = 200;
+        data = {
+          code,
+          cpId: station.cpId,
+          connectorId: connector.connectorId,
+          station: {
+            cpId: station.cpId,
+            name: station.name,
+            address: station.address,
+            isOnline: station.isOnline,
+          },
+          connector: {
+            connectorId: connector.connectorId,
+            code,
+            type: connector.connectorType,
+            powerKw: connector.maxKw,
+            status: station.isOnline ? connector.status : 'Unavailable',
+            price_now: 1000,
+          },
+          tariffPerKwh: 1000,
+        };
+        summary = `Sticker ${code} → ${station.cpId} gun ${connector.connectorId}`;
+      }
     }
   }
 

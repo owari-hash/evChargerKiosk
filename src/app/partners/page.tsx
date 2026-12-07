@@ -73,7 +73,7 @@ export default async function PartnersPage() {
             </p>
           </div>
 
-          <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-3">
+          <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {/* Card 1 */}
             <div className="rounded-2xl border border-border bg-surface p-6 shadow-xs">
               <div className="flex size-11 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
@@ -107,6 +107,29 @@ export default async function PartnersPage() {
                   : 'Өөрийн систем эсвэл киоскоос цэнэглэлт эхлүүлэх, зогсоох тушаал өгөх, нийт зарцуулсан цахилгааны хэмжээ (кВтц)-г шууд тооцоолох.'}
               </p>
             </div>
+
+            {/* Card: Eplug QR stickers inside a partner app */}
+            <Link
+              href="/docs#qr-sticker-flow"
+              className="group rounded-2xl border border-border bg-surface p-6 shadow-xs transition hover:border-brand/40"
+            >
+              <div className="flex size-11 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2" />
+                </svg>
+              </div>
+              <h3 className="mt-4 text-base font-bold text-foreground">
+                {isEn ? 'Scan Eplug QR Stickers' : 'Eplug QR наалт уншуулах'}
+              </h3>
+              <p className="mt-2 text-xs text-muted leading-relaxed">
+                {isEn
+                  ? 'Read the QR sticker on any Eplug gun with your own app, resolve it to the station and gun, take payment on your platform, then start charging.'
+                  : 'Eplug-ийн хошуун дээрх QR наалтыг өөрийн апп-аар уншуулж, станц болон хошууг тодорхойлоод, төлбөрөө өөрийн платформ дээр аваад цэнэглэлт эхлүүлэх.'}
+              </p>
+              <span className="mt-3 inline-block text-xs font-semibold text-brand group-hover:underline">
+                {isEn ? 'How it works →' : 'Заавар харах →'}
+              </span>
+            </Link>
 
             {/* Card 3 */}
             <div className="rounded-2xl border border-border bg-surface p-6 shadow-xs">
