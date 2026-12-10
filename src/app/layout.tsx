@@ -12,7 +12,7 @@ import { UserScope } from '@/components/user-scope';
 import { AnnouncementModal } from '@/components/announcement-modal';
 import { TermsAcceptanceModal } from '@/components/terms-acceptance-modal';
 import { AnalyticsTracker } from '@/components/analytics-tracker';
-import { GoogleAnalytics } from '@/components/google-analytics';
+import { GoogleAnalytics, GoogleTagManager, GoogleTagManagerNoscript } from '@/components/google-analytics';
 import { MetaPixel } from '@/components/meta-pixel';
 import { I18nProvider } from '@/components/i18n-provider';
 import { getCurrentUser } from '@/lib/driver-api';
@@ -79,6 +79,7 @@ export default async function RootLayout({ children }: LayoutProps<'/'>) {
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP }} />
       </head>
       <body className="glass-scope flex min-h-screen flex-col">
+        <GoogleTagManagerNoscript />
         <I18nProvider locale={locale}>
           {/* First tab stop: lets keyboard and screen-reader users skip the header. */}
           <a
@@ -106,6 +107,7 @@ export default async function RootLayout({ children }: LayoutProps<'/'>) {
           ) : null}
           <AnalyticsTracker />
           <GoogleAnalytics />
+          <GoogleTagManager />
           <MetaPixel />
           <ToastHost />
           <TopUpResultOverlay />
