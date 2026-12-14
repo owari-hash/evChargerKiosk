@@ -44,9 +44,17 @@ const STATUS_BADGE: Record<
   REJECTED: { mn: 'Татгалзсан', en: 'Rejected', tone: 'danger' },
 };
 
+const MIN_REFUND_REQUEST = 2040; // 2,040₮ - (1,000₮ + 2%) = 1,000₮ net minimum
+
+function calculateRefundFee(requestedAmount: number): number {
+  return Math.floor(1000 + requestedAmount * 0.02);
+}
+
 export function RefundRequestPanel({ balance, locale }: RefundRequestPanelProps) {
   const en = locale === 'en';
   const intl = intlLocale(locale);
+  const maxAmount = Math.floor(balance);
+  const canRequestRefund = maxAmount >= MIN_REFUND_REQUEST;
   const [open, setOpen] = useState(false);
   const [requests, setRequests] = useState<RefundRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -75,9 +83,19 @@ export function RefundRequestPanel({ balance, locale }: RefundRequestPanelProps)
     void loadRequests();
   }, [loadRequests]);
 
+  const numericAmount = Number(amount);
+  const hasAmount = amount.trim().length > 0 && Number.isFinite(numericAmount);
+  const isAmountInRange =
+    hasAmount &&
+    Number.isInteger(numericAmount) &&
+    numericAmount >= MIN_REFUND_REQUEST &&
+    numericAmount <= maxAmount;
+  const feeAmount = hasAmount && numericAmount > 0 ? calculateRefundFee(numericAmount) : 0;
+  const netTransferAmount = hasAmount ? Math.max(0, numericAmount - feeAmount) : 0;
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || !isAmountInRange) return;
     setSubmitting(true);
     try {
       const res = await fetch('/app-api/refund-requests', {
@@ -141,9 +159,9 @@ export function RefundRequestPanel({ balance, locale }: RefundRequestPanelProps)
             type="button"
             variant="secondary"
             size="sm"
-            disabled={balance < 1000}
+            disabled={!canRequestRefund}
             onClick={() => {
-              if (!amount && balance >= 1000) setAmount(String(Math.floor(balance)));
+              if (!amount && canRequestRefund) setAmount(String(maxAmount));
               setOpen(true);
             }}
           >
@@ -195,8 +213,8 @@ export function RefundRequestPanel({ balance, locale }: RefundRequestPanelProps)
         <form onSubmit={handleSubmit} className="space-y-4 p-5 pt-2 sm:p-6 sm:pt-2">
           <p className="text-xs text-muted">
             {en
-              ? `Available balance: ${formatMoney(balance, intl)}. Standard refund fee: 1,000₮ + 2%.`
-              : `Боломжит үлдэгдэл: ${formatMoney(balance, intl)}. Ердийн буцаалтын шимтгэл: 1,000₮ + 2%.`}
+              ? `Available balance: ${formatMoney(balance, intl)}. Allowed range: ${formatMoney(MIN_REFUND_REQUEST, intl)} – ${formatMoney(maxAmount, intl)} (fee: 1,000₮ + 2%).`
+              : `Боломжит үлдэгдэл: ${formatMoney(balance, intl)}. Зөвшөөрөгдөх хязгаар: ${formatMoney(MIN_REFUND_REQUEST, intl)} – ${formatMoney(maxAmount, intl)} (шимтгэл: 1,000₮ + 2%).`}
           </p>
 
           <Field
@@ -206,15 +224,50 @@ export function RefundRequestPanel({ balance, locale }: RefundRequestPanelProps)
           >
             <Input
               id="refund-amount"
-              type="number"
-              min={1000}
-              max={Math.max(1000, Math.floor(balance))}
-              step={1}
+              type="text"
+              inputMode="numeric"
               required
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="10000"
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, '');
+                if (!digits) {
+                  setAmount('');
+                  return;
+                }
+                const val = Number(digits);
+                if (val > maxAmount) {
+                  setAmount(String(maxAmount));
+                } else {
+                  setAmount(String(val));
+                }
+              }}
+              onBlur={() => {
+                if (!amount) return;
+                const val = Number(amount);
+                if (val < MIN_REFUND_REQUEST && canRequestRefund) {
+                  setAmount(String(MIN_REFUND_REQUEST));
+                }
+              }}
+              placeholder={String(MIN_REFUND_REQUEST)}
             />
+            {hasAmount ? (
+              isAmountInRange ? (
+                <p className="mt-1.5 text-xs text-muted">
+                  {en
+                    ? `Estimated fee: ${formatMoney(feeAmount, intl)} · Net transfer: `
+                    : `Нэрлэсэн шимтгэл: ${formatMoney(feeAmount, intl)} · Шилжүүлэх дүн: `}
+                  <span className="font-semibold text-foreground">
+                    {formatMoney(netTransferAmount, intl)}
+                  </span>
+                </p>
+              ) : (
+                <p className="mt-1.5 text-xs font-medium text-danger">
+                  {en
+                    ? `Enter an amount between ${formatMoney(MIN_REFUND_REQUEST, intl)} and ${formatMoney(maxAmount, intl)} (net after 1,000₮ + 2% fee must be at least 1,000₮).`
+                    : `Хамгийн багадаа ${formatMoney(MIN_REFUND_REQUEST, intl)}, хамгийн ихдээ ${formatMoney(maxAmount, intl)} оруулна уу (шимтгэлийн дараах цэвэр дүн ≥ 1,000₮).`}
+                </p>
+              )
+            ) : null}
           </Field>
 
           <Field label={en ? 'Bank name' : 'Банкны нэр'} htmlFor="refund-bank" required>
@@ -277,7 +330,7 @@ export function RefundRequestPanel({ balance, locale }: RefundRequestPanelProps)
             >
               {en ? 'Cancel' : 'Болих'}
             </Button>
-            <Button type="submit" disabled={submitting}>
+            <Button type="submit" disabled={submitting || !isAmountInRange}>
               {submitting
                 ? en
                   ? 'Sending...'
