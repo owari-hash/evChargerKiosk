@@ -114,20 +114,26 @@ export function TermsAcceptanceModal({ user }: { user: PublicUser }) {
 
         {/* Scrollable Content */}
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
-          <div className="overflow-hidden rounded-xl border border-border">
-            <table className="w-full text-sm">
-              <tbody className="divide-y divide-border">
-                {TERMS_OF_SERVICE.summaryRows.map(([label, value]) => (
-                  <tr key={label}>
-                    <td className="bg-surface-muted/40 px-4 py-2.5 text-muted">{label}</td>
-                    <td className="px-4 py-2.5 text-right font-semibold text-foreground">{value}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {TERMS_OF_SERVICE.summaryRows.length > 0 ? (
+            <>
+              <div className="overflow-hidden rounded-xl border border-border">
+                <table className="w-full text-sm">
+                  <tbody className="divide-y divide-border">
+                    {TERMS_OF_SERVICE.summaryRows.map(([label, value]) => (
+                      <tr key={label}>
+                        <td className="bg-surface-muted/40 px-4 py-2.5 text-muted">{label}</td>
+                        <td className="px-4 py-2.5 text-right font-semibold text-foreground">{value}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
-          <p className="text-xs text-muted">{TERMS_OF_SERVICE.summaryNote}</p>
+              {TERMS_OF_SERVICE.summaryNote ? (
+                <p className="text-xs text-muted">{TERMS_OF_SERVICE.summaryNote}</p>
+              ) : null}
+            </>
+          ) : null}
 
           <button
             type="button"

@@ -31,26 +31,30 @@ export default async function TermsPage() {
           </div>
         </header>
 
-        <Card className="mt-8">
-          <CardBody className="py-5">
-            <h2 className="text-base font-semibold text-foreground">
-              {TERMS_OF_SERVICE.shortTitle}
-            </h2>
-            <div className="mt-3 overflow-hidden rounded-xl border border-border">
-              <table className="w-full text-sm">
-                <tbody className="divide-y divide-border">
-                  {TERMS_OF_SERVICE.summaryRows.map(([label, value]) => (
-                    <tr key={label}>
-                      <td className="bg-surface-muted/40 px-4 py-2.5 text-muted">{label}</td>
-                      <td className="px-4 py-2.5 text-right font-semibold text-foreground">{value}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-3 text-xs text-muted">{TERMS_OF_SERVICE.summaryNote}</p>
-          </CardBody>
-        </Card>
+        {TERMS_OF_SERVICE.summaryRows.length > 0 ? (
+          <Card className="mt-8">
+            <CardBody className="py-5">
+              <h2 className="text-base font-semibold text-foreground">
+                {TERMS_OF_SERVICE.shortTitle}
+              </h2>
+              <div className="mt-3 overflow-hidden rounded-xl border border-border">
+                <table className="w-full text-sm">
+                  <tbody className="divide-y divide-border">
+                    {TERMS_OF_SERVICE.summaryRows.map(([label, value]) => (
+                      <tr key={label}>
+                        <td className="bg-surface-muted/40 px-4 py-2.5 text-muted">{label}</td>
+                        <td className="px-4 py-2.5 text-right font-semibold text-foreground">{value}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {TERMS_OF_SERVICE.summaryNote ? (
+                <p className="mt-3 text-xs text-muted">{TERMS_OF_SERVICE.summaryNote}</p>
+              ) : null}
+            </CardBody>
+          </Card>
+        ) : null}
 
         <Card className="mt-6">
           <CardBody className="space-y-8 py-6">

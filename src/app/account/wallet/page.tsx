@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { TopUpPanel } from '@/components/wallet/top-up-panel';
 import { WalletBalance } from '@/components/wallet/wallet-balance';
 import { WalletHistory } from '@/components/wallet/wallet-history';
+import { RefundRequestPanel } from '@/components/wallet/refund-request-panel';
 import { Alert } from '@/components/ui';
 import { getCurrentUser, getTopUp, getWallet } from '@/lib/driver-api';
 import { getTranslations } from '@/lib/i18n';
@@ -66,6 +67,7 @@ export default async function WalletPage({
             <TopUpPanel config={config} returned={returned} cards={cards} />
             <WalletHistory entries={entries} d={d} locale={locale} />
           </div>
+          <RefundRequestPanel balance={wallet.balance} locale={locale} />
           <p className="text-sm text-muted">
             <Link href="/payments" className="font-medium text-brand underline-offset-4 hover:underline">
               {d.footer.payments}
