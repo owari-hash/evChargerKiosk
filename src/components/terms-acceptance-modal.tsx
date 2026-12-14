@@ -163,8 +163,8 @@ export function TermsAcceptanceModal({ user }: { user: PublicUser }) {
                     <p key={pIndex}>{paragraph}</p>
                   ))}
                   {section.table ? (
-                    <div className="mt-2 space-y-1.5">
-                      <p className="text-xs font-medium text-foreground">{section.table.caption}</p>
+                    <div className="mt-2 space-y-1.5 rounded-xl border border-brand/30 bg-brand/5 p-3">
+                      <p className="text-xs font-semibold text-brand">{section.table.caption}</p>
                       <div className="overflow-x-auto rounded-lg border border-border bg-surface">
                         <table className="w-full text-xs">
                           <thead className="bg-surface-muted/60 text-left text-foreground">

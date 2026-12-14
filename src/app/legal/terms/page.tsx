@@ -69,9 +69,9 @@ export default async function TermsPage() {
                   ))}
                 </div>
                 {section.table ? (
-                  <div className="mt-4 space-y-2">
-                    <p className="text-xs font-medium text-foreground">{section.table.caption}</p>
-                    <div className="overflow-x-auto rounded-xl border border-border">
+                  <div className="mt-4 space-y-2 rounded-xl border border-brand/30 bg-brand/5 p-3.5 sm:p-4">
+                    <p className="text-xs font-semibold text-brand">{section.table.caption}</p>
+                    <div className="overflow-x-auto rounded-xl border border-border bg-surface">
                       <table className="w-full text-xs sm:text-sm">
                         <thead className="bg-surface-muted/60 text-left text-foreground">
                           <tr>
