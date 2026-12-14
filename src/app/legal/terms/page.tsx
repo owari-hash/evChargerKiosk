@@ -52,6 +52,37 @@ export default async function TermsPage() {
               {TERMS_OF_SERVICE.summaryNote ? (
                 <p className="mt-3 text-xs text-muted">{TERMS_OF_SERVICE.summaryNote}</p>
               ) : null}
+              {(() => {
+                const refundTable = TERMS_OF_SERVICE.sections.find((s) => s.table)?.table;
+                if (!refundTable) return null;
+                return (
+                  <div className="mt-4 space-y-2 rounded-xl border border-brand/30 bg-brand/5 p-3.5 sm:p-4">
+                    <p className="text-xs font-semibold text-brand">{refundTable.caption}</p>
+                    <div className="overflow-x-auto rounded-xl border border-border bg-surface">
+                      <table className="w-full text-xs sm:text-sm">
+                        <thead className="bg-surface-muted/60 text-left text-foreground">
+                          <tr>
+                            {refundTable.headers.map((header) => (
+                              <th key={header} className="px-3 py-2 font-semibold">
+                                {header}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border text-muted">
+                          {refundTable.rows.map((row) => (
+                            <tr key={row[0]}>
+                              <td className="px-3 py-2 font-medium text-foreground">{row[0]}</td>
+                              <td className="px-3 py-2">{row[1]}</td>
+                              <td className="px-3 py-2">{row[2]}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })()}
             </CardBody>
           </Card>
         ) : null}

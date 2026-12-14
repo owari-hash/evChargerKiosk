@@ -132,6 +132,38 @@ export function TermsAcceptanceModal({ user }: { user: PublicUser }) {
               {TERMS_OF_SERVICE.summaryNote ? (
                 <p className="text-xs text-muted">{TERMS_OF_SERVICE.summaryNote}</p>
               ) : null}
+
+              {(() => {
+                const refundTable = TERMS_OF_SERVICE.sections.find((s) => s.table)?.table;
+                if (!refundTable) return null;
+                return (
+                  <div className="space-y-1.5 rounded-xl border border-brand/30 bg-brand/5 p-3">
+                    <p className="text-xs font-semibold text-brand">{refundTable.caption}</p>
+                    <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+                      <table className="w-full text-xs">
+                        <thead className="bg-surface-muted/60 text-left text-foreground">
+                          <tr>
+                            {refundTable.headers.map((header) => (
+                              <th key={header} className="px-2.5 py-1.5 font-semibold">
+                                {header}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border text-muted">
+                          {refundTable.rows.map((row) => (
+                            <tr key={row[0]}>
+                              <td className="px-2.5 py-1.5 font-medium text-foreground">{row[0]}</td>
+                              <td className="px-2.5 py-1.5">{row[1]}</td>
+                              <td className="px-2.5 py-1.5">{row[2]}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           ) : null}
 
