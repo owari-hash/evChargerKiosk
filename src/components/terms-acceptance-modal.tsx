@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui';
@@ -16,11 +16,20 @@ import type { PublicUser } from '@/lib/types';
 export function TermsAcceptanceModal({ user }: { user: PublicUser }) {
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
-  const [showFullTerms, setShowFullTerms] = useState(false);
+  const [scrolledToEnd, setScrolledToEnd] = useState(false);
   const [checked, setChecked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [dismissedAfterAccept, setDismissedAfterAccept] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const checkScrollEnd = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 24) {
+      setScrolledToEnd(true);
+    }
+  }, []);
 
   useEffect(() => registerModal(), []);
 
@@ -33,7 +42,16 @@ export function TermsAcceptanceModal({ user }: { user: PublicUser }) {
     };
   }, []);
 
-  if (!mounted || dismissedAfterAccept || user.termsAccepted) {
+  useEffect(() => {
+    if (!mounted) return;
+    const id = requestAnimationFrame(checkScrollEnd);
+    return () => cancelAnimationFrame(id);
+  }, [mounted, checkScrollEnd]);
+
+  const alreadyAgreed =
+    Boolean(user.termsAccepted) || Boolean(user.termsVersion) || Boolean(user.termsAcceptedAt);
+
+  if (!mounted || dismissedAfterAccept || alreadyAgreed) {
     return null;
   }
 
@@ -113,125 +131,44 @@ export function TermsAcceptanceModal({ user }: { user: PublicUser }) {
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
-          {TERMS_OF_SERVICE.summaryRows.length > 0 ? (
-            <>
-              <div className="overflow-hidden rounded-xl border border-border">
-                <table className="w-full text-sm">
-                  <tbody className="divide-y divide-border">
-                    {TERMS_OF_SERVICE.summaryRows.map(([label, value]) => (
-                      <tr key={label}>
-                        <td className="bg-surface-muted/40 px-4 py-2.5 text-muted">{label}</td>
-                        <td className="px-4 py-2.5 text-right font-semibold text-foreground">{value}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {TERMS_OF_SERVICE.summaryNote ? (
-                <p className="text-xs text-muted">{TERMS_OF_SERVICE.summaryNote}</p>
-              ) : null}
-
-              {(() => {
-                const refundTable = TERMS_OF_SERVICE.sections.find((s) => s.table)?.table;
-                if (!refundTable) return null;
-                return (
-                  <div className="space-y-1.5 rounded-xl border border-brand/30 bg-brand/5 p-3">
-                    <p className="text-xs font-semibold text-brand">{refundTable.caption}</p>
-                    <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-                      <table className="w-full text-xs">
-                        <thead className="bg-surface-muted/60 text-left text-foreground">
-                          <tr>
-                            {refundTable.headers.map((header) => (
-                              <th key={header} className="px-2.5 py-1.5 font-semibold">
-                                {header}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border text-muted">
-                          {refundTable.rows.map((row) => (
-                            <tr key={row[0]}>
-                              <td className="px-2.5 py-1.5 font-medium text-foreground">{row[0]}</td>
-                              <td className="px-2.5 py-1.5">{row[1]}</td>
-                              <td className="px-2.5 py-1.5">{row[2]}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                );
-              })()}
-            </>
-          ) : null}
-
-          <button
-            type="button"
-            onClick={() => setShowFullTerms((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand hover:underline"
-          >
-            <span>{TERMS_OF_SERVICE.readFullLabel}</span>
-            <svg className={`h-4 w-4 transition-transform ${showFullTerms ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </button>
-
-          {showFullTerms ? (
-            <div className="space-y-5 rounded-xl border border-border bg-surface-muted/20 p-4 text-xs leading-relaxed text-muted sm:p-5 sm:text-sm">
-              <h3 className="text-sm font-bold text-foreground sm:text-base">
-                {TERMS_OF_SERVICE.title}
-              </h3>
-              {TERMS_OF_SERVICE.intro.map((paragraph, index) => (
-                <p key={index}>{paragraph}</p>
+        <div
+          ref={scrollRef}
+          onScroll={checkScrollEnd}
+          className="flex-1 space-y-5 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-muted sm:px-6 sm:text-sm"
+        >
+          <h3 className="text-sm font-bold text-foreground sm:text-base">
+            {TERMS_OF_SERVICE.title}
+          </h3>
+          {TERMS_OF_SERVICE.intro.map((paragraph, index) => (
+            <p key={index}>{paragraph}</p>
+          ))}
+          {TERMS_OF_SERVICE.sections.map((section, index) => (
+            <section key={section.heading} className="space-y-2">
+              <h4 className="font-semibold text-foreground">
+                {index + 1}. {section.heading}
+              </h4>
+              {section.paragraphs.map((paragraph, pIndex) => (
+                <p key={pIndex}>{paragraph}</p>
               ))}
-              {TERMS_OF_SERVICE.sections.map((section, index) => (
-                <section key={section.heading} className="space-y-2">
-                  <h4 className="font-semibold text-foreground">
-                    {index + 1}. {section.heading}
-                  </h4>
-                  {section.paragraphs.map((paragraph, pIndex) => (
-                    <p key={pIndex}>{paragraph}</p>
-                  ))}
-                  {section.table ? (
-                    <div className="mt-2 space-y-1.5 rounded-xl border border-brand/30 bg-brand/5 p-3">
-                      <p className="text-xs font-semibold text-brand">{section.table.caption}</p>
-                      <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-                        <table className="w-full text-xs">
-                          <thead className="bg-surface-muted/60 text-left text-foreground">
-                            <tr>
-                              {section.table.headers.map((header) => (
-                                <th key={header} className="px-2.5 py-1.5 font-semibold">
-                                  {header}
-                                </th>
-                              ))}
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-border text-muted">
-                            {section.table.rows.map((row) => (
-                              <tr key={row[0]}>
-                                <td className="px-2.5 py-1.5 font-medium text-foreground">{row[0]}</td>
-                                <td className="px-2.5 py-1.5">{row[1]}</td>
-                                <td className="px-2.5 py-1.5">{row[2]}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  ) : null}
-                </section>
-              ))}
-            </div>
-          ) : null}
+            </section>
+          ))}
         </div>
 
         {/* Footer */}
         <div className="border-t border-border bg-surface-muted/20 px-5 py-4 sm:px-6">
-          <label className="flex cursor-pointer items-start gap-3 text-sm text-foreground">
+          {!scrolledToEnd ? (
+            <p className="mb-2.5 text-xs font-medium text-brand">
+              Үргэлжлүүлэхийн тулд үйлчилгээний нөхцөлийг доош гүйлгэж дуустал уншина уу.
+            </p>
+          ) : null}
+          <label
+            className={`flex items-start gap-3 text-sm ${
+              scrolledToEnd ? 'cursor-pointer text-foreground' : 'cursor-not-allowed text-muted opacity-60'
+            }`}
+          >
             <input
               type="checkbox"
+              disabled={!scrolledToEnd}
               checked={checked}
               onChange={(e) => setChecked(e.target.checked)}
               className="mt-0.5 h-4 w-4 shrink-0 rounded border-border accent-brand"
@@ -251,7 +188,7 @@ export function TermsAcceptanceModal({ user }: { user: PublicUser }) {
             <Button
               type="button"
               onClick={handleAccept}
-              disabled={!checked || submitting}
+              disabled={!scrolledToEnd || !checked || submitting}
               className="w-full sm:w-auto"
             >
               {submitting ? 'Бүртгэж байна...' : TERMS_OF_SERVICE.acceptButtonLabel}
