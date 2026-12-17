@@ -11,6 +11,7 @@ import {
   type ParamDef,
   type ResponseSample,
 } from './docs-data';
+import { OCPI_BASE_URL, OCPI_DOC_ITEMS } from './ocpi-docs-data';
 
 const METHOD_STYLE: Record<HttpMethod, { badge: string; text: string; bg: string }> = {
   GET: {
@@ -41,6 +42,7 @@ const METHOD_STYLE: Record<HttpMethod, { badge: string; text: string; bg: string
 };
 
 export function DocsView() {
+  const [protocol, setProtocol] = useState<'rest' | 'ocpi'>('rest');
   const [activeId, setActiveId] = useState<string>('overview');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeLang, setActiveLang] = useState<'curl' | 'nodejs' | 'python'>('curl');
@@ -50,10 +52,19 @@ export function DocsView() {
   const [copiedPath, setCopiedPath] = useState(false);
   const [mobileTab, setMobileTab] = useState<'docs' | 'code'>('docs');
 
+  const currentItems = protocol === 'ocpi' ? OCPI_DOC_ITEMS : DOC_ITEMS;
+  const currentBaseUrl = protocol === 'ocpi' ? OCPI_BASE_URL : BASE_URL;
+
   // Handle URL hash on initial load
   useEffect(() => {
     if (typeof window !== 'undefined' && window.location.hash) {
       const hash = window.location.hash.replace('#', '');
+      const ocpiFound = OCPI_DOC_ITEMS.find((item) => item.id === hash);
+      if (ocpiFound) {
+        setProtocol('ocpi');
+        setActiveId(ocpiFound.id);
+        return;
+      }
       const found = DOC_ITEMS.find((item) => item.id === hash);
       if (found) {
         setActiveId(found.id);
@@ -62,8 +73,8 @@ export function DocsView() {
   }, []);
 
   const activeItem: DocItem = useMemo(() => {
-    return DOC_ITEMS.find((item) => item.id === activeId) || DOC_ITEMS[0];
-  }, [activeId]);
+    return currentItems.find((item) => item.id === activeId) || currentItems[0];
+  }, [currentItems, activeId]);
 
   // Set default response status for the selected item
   useEffect(() => {
@@ -75,8 +86,8 @@ export function DocsView() {
   // Filter items by search query
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return DOC_ITEMS;
-    return DOC_ITEMS.filter(
+    if (!q) return currentItems;
+    return currentItems.filter(
       (item) =>
         item.title.toLowerCase().includes(q) ||
         item.summary.toLowerCase().includes(q) ||
@@ -84,7 +95,7 @@ export function DocsView() {
         item.categoryLabel.toLowerCase().includes(q) ||
         item.method?.toLowerCase().includes(q),
     );
-  }, [searchQuery]);
+  }, [currentItems, searchQuery]);
 
   // Group items by category
   const categories = useMemo(() => {
@@ -181,8 +192,41 @@ export function DocsView() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            <div className="inline-flex items-center rounded-lg bg-surface-muted p-0.5 text-xs font-semibold border border-border">
+              <button
+                type="button"
+                onClick={() => {
+                  setProtocol('rest');
+                  setActiveId('overview');
+                  setSearchQuery('');
+                }}
+                className={`px-2.5 py-1 rounded-md transition ${
+                  protocol === 'rest'
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted hover:text-foreground'
+                }`}
+              >
+                REST API
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProtocol('ocpi');
+                  setActiveId('ocpi-intro');
+                  setSearchQuery('');
+                }}
+                className={`px-2.5 py-1 rounded-md transition ${
+                  protocol === 'ocpi'
+                    ? 'bg-background text-brand shadow-xs'
+                    : 'text-muted hover:text-foreground'
+                }`}
+              >
+                OCPI 2.2.1
+              </button>
+            </div>
+
             <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-              v1.0 REST
+              {protocol === 'ocpi' ? '2.2.1 CPO' : 'v1.0 REST'}
             </span>
 
             <Link
@@ -413,7 +457,7 @@ export function DocsView() {
                 </div>
                 <button
                   onClick={() =>
-                    handleCopy(`${BASE_URL}${activeItem.path?.replace('/api/partner', '')}`, 'path')
+                    handleCopy(`${currentBaseUrl}${activeItem.path?.replace('/api/partner', '')}`, 'path')
                   }
                   className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border border-border bg-surface-muted hover:bg-border/50 text-foreground transition"
                   title="URL хуулах"
