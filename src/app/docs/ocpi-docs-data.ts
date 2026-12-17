@@ -417,12 +417,13 @@ print(r.json())`,
     type: 'endpoint',
     category: 'ocpi-commands',
     categoryLabel: 'Команд & Токен',
-    title: 'RFID Token бүртгэх',
+    title: 'RFID Token бүртгэх (заавал биш)',
+    badge: 'Заавал биш',
     method: 'PUT',
     path: '/2.2.1/cpo/tokens/{country_code}/{party_id}/{uid}',
-    summary: 'Түншийн физик RFID картыг Eplug-ийн whitelist-д бүртгэнэ (PATCH-аар valid: false болгож хаана).',
+    summary: 'Зөвхөн физик RFID карт ашигладаг бол бүртгэнэ. Апп-аар (START_SESSION) эхлүүлдэг бол энэ endpoint хэрэггүй.',
     authRequired: true,
-    description: 'uid нь цэнэглэгчийн уншдаг RFID idTag-тай ижил байна. Хүлээн авах whitelist: ALWAYS, ALLOWED, ALLOWED_OFFLINE.',
+    description: 'Зөвхөн хэрэглэгчид нь физик RFID картаар станц дээр шууд уншуулж цэнэглэдэг түнш ашиглана (PATCH-аар valid: false болгож хаана). Зөвхөн апп-аар эхлүүлдэг бол алгасаж болно. uid нь цэнэглэгчийн уншдаг RFID idTag-тай ижил, whitelist нь ALWAYS / ALLOWED / ALLOWED_OFFLINE байна.',
     codeSnippets: {
       curl: `curl -X PUT "https://eplug.mn/ocpi/2.2.1/cpo/tokens/MN/CHR/04A2B3C4D5?type=RFID" \\
   -H "Authorization: Token <base64(Token C)>" \\

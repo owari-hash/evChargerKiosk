@@ -421,7 +421,7 @@ export function DocsView() {
                   <>
                     <span>•</span>
                     <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 font-mono text-[11px] border border-amber-500/20">
-                      Bearer Token Required
+                      {protocol === 'ocpi' ? 'Authorization: Token <base64>' : 'Bearer Token Required'}
                     </span>
                   </>
                 )}
