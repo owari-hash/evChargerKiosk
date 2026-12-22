@@ -379,8 +379,9 @@ export function HeroMapSection({
   }, []);
 
   // The zoom buttons sit in this page's own control rail rather than in
-  // Leaflet's, so the map hands its controls over once it has mounted.
+  // the map library's, so the map hands its controls over once it has mounted.
   const mapApi = useRef<HeroMapApi | null>(null);
+  const [tilt, setTilt] = useState<'3d' | '2d'>('3d');
   const handleMapReady = useCallback((api: HeroMapApi) => {
     mapApi.current = api;
   }, []);
@@ -1235,6 +1236,24 @@ export function HeroMapSection({
                 <path strokeLinecap="round" d="M5 12h14" />
               </RailButton>
             </div>
+
+            {/* 3D ⇄ 2D: the tilted view is the default, but a flat map is easier
+                for some drivers to read — one tap, labelled with what it does. */}
+            <button
+              type="button"
+              onClick={() => {
+                const mode = mapApi.current?.toggleTilt?.();
+                if (mode) setTilt(mode);
+              }}
+              aria-label={tilt === '3d' ? '2D харагдац' : '3D харагдац'}
+              title={tilt === '3d' ? '2D харагдац' : '3D харагдац'}
+              className={cn(
+                'pointer-events-auto grid size-11 place-items-center rounded-2xl text-[13px] font-extrabold tracking-tight transition',
+                'shadow-[0_10px_34px_-14px_rgb(2_6_23/0.55)] ring-1 bg-surface text-foreground ring-border hover:bg-surface-muted',
+              )}
+            >
+              {tilt === '3d' ? '2D' : '3D'}
+            </button>
 
             <button
               type="button"
@@ -2170,24 +2189,43 @@ function ChargingStrip({ charging }: { charging: NonNullable<MapStation['chargin
         ? `~${charging.soonestMin} мин үлдсэн`
         : `~${charging.soonestMin} min left`
       : null;
-  const pct = Math.max(6, Math.min(100, charging.socPercent ?? 50));
+  // The battery level, when the charger reports one (DC units do). Without it
+  // the bar runs as "in progress" instead of pretending to know a number.
+  const soc =
+    typeof charging.socPercent === 'number' && Number.isFinite(charging.socPercent)
+      ? Math.round(Math.max(0, Math.min(100, charging.socPercent)))
+      : null;
 
   return (
     <div className="mt-2 pl-4">
-      <div className="flex items-center justify-between gap-2 text-[11px]">
+      <div className="flex items-center justify-between gap-2 text-xs">
         <span className="inline-flex items-center gap-1 font-semibold text-brand">
-          <svg viewBox="0 0 24 24" className="size-3" fill="currentColor" aria-hidden>
+          <svg viewBox="0 0 24 24" className="size-3.5" fill="currentColor" aria-hidden>
             <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
           </svg>
           {label}
         </span>
-        {left && <span className="font-semibold tabular-nums text-foreground">{left}</span>}
+        <span className="flex items-center gap-2 tabular-nums">
+          {left && <span className="font-medium text-muted">{left}</span>}
+          {soc !== null && (
+            <span
+              className="rounded-md bg-brand/15 px-1.5 py-0.5 text-sm font-extrabold text-brand-strong"
+              aria-label={mn ? `Батерей ${soc}%` : `Battery ${soc}%`}
+            >
+              {soc}%
+            </span>
+          )}
+        </span>
       </div>
-      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-border/60">
-        <div
-          className="station-charge-bar h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400"
-          style={{ width: `${pct}%` }}
-        />
+      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-border/60">
+        {soc !== null ? (
+          <div
+            className="station-charge-bar h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-[width] duration-700"
+            style={{ width: `${Math.max(4, soc)}%` }}
+          />
+        ) : (
+          <div className="ev-charge-indeterminate h-full w-1/3 rounded-full bg-gradient-to-r from-emerald-500/0 via-emerald-500 to-teal-400/0" />
+        )}
       </div>
     </div>
   );

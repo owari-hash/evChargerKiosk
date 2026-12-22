@@ -1,30 +1,28 @@
 'use client';
 
-import 'leaflet/dist/leaflet.css';
-import {
-  divIcon,
-  latLngBounds,
-  layerGroup,
-  polyline as createPolyline,
-  marker as createMarker,
-  type DivIcon,
-  type LatLngExpression,
-  type LayerGroup,
+import 'maplibre-gl/dist/maplibre-gl.css';
+import maplibregl, {
+  type LngLatBoundsLike,
+  type Map as MlMap,
   type Marker,
-} from 'leaflet';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { MapContainer, TileLayer, useMap } from 'react-leaflet';
+  type StyleSpecification,
+} from 'maplibre-gl';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useI18n } from '@/components/i18n-provider';
 import { publicEnv } from '@/lib/env';
 import type { StationAvailability } from '@/lib/types';
 import type { MapStation } from './map-station';
-import { fetchTrafficTiles, type DrivingRoute, type TrafficSpeed } from '@/lib/route';
+import type { DrivingRoute, TrafficSpeed } from '@/lib/route';
 
 /** Map actions the surrounding chrome drives, so the controls can live in the
- *  page's own button rail rather than in Leaflet's. */
+ *  page's own button rail rather than in the map library's. */
 export interface HeroMapApi {
   zoomIn: () => void;
   zoomOut: () => void;
+  /** Flips between the tilted 3D view and a flat top-down one. Returns the new mode. */
+  toggleTilt?: () => '3d' | '2d';
+  /** Points the map north again after a rotate gesture. */
+  resetNorth?: () => void;
 }
 
 /** The visible area, reported whenever the view settles. */
@@ -53,23 +51,35 @@ export interface HeroMapProps {
 }
 
 /**
- * Clustering grid, in screen pixels. Stations that project into the same cell at
- * the current zoom collapse into one bubble, which caps how many DOM markers can
- * exist regardless of how large the network grows.
+ * Vector styles from OpenFreeMap: free, keyless, OpenStreetMap data, and they
+ * carry building heights — which is what the 3D extrusion below is built from.
+ * Override with NEXT_PUBLIC_MAP_STYLE_URL / NEXT_PUBLIC_MAP_STYLE_URL_DARK.
  */
-const CELL_PX = 62;
+const STYLE_URL = {
+  light: process.env.NEXT_PUBLIC_MAP_STYLE_URL || 'https://tiles.openfreemap.org/styles/liberty',
+  dark: process.env.NEXT_PUBLIC_MAP_STYLE_URL_DARK || 'https://tiles.openfreemap.org/styles/dark',
+} as const;
 
-/** How far outside the viewport markers are still built, as a fraction of the view. */
-const VIEWPORT_PAD = 0.3;
+/** The resting 3D camera: tilted enough to read buildings, not so much that the horizon eats the screen. */
+const TILT_PITCH = 55;
+const TILT_BEARING = -17;
+/** Pitch when a station is focused: a little lower, like arriving at street level. */
+const FOCUS_PITCH = 62;
 
 const MAX_FIT_ZOOM = 15;
-
 /** Street level: close enough to see which side of the road the charger is on. */
-const SELECTED_ZOOM = 16;
+const SELECTED_ZOOM = 16.5;
+/** Buildings only rise from this zoom: below it they are specks that cost frames. */
+const BUILDINGS_MIN_ZOOM = 13.5;
+
+/** Stations closer than this on screen merge into one bubble. */
+const CLUSTER_PX = 30;
+/** How far outside the viewport markers are still built, in screen pixels. */
+const VIEWPORT_PAD_PX = 160;
 
 /**
  * Room the page's own controls take at the top (search plus filter chips) and at
- * the bottom (the station sheet), so panning can keep a pin clear of them.
+ * the bottom (the station sheet), so camera moves keep a pin clear of them.
  */
 const CHROME_TOP_PX = 118;
 const CHROME_BOTTOM_PX = 300;
@@ -82,6 +92,25 @@ const PIN_COLOR: Record<StationAvailability, string> = {
 };
 
 const BOLT_PATH = 'M13 2 4.5 13.2a.6.6 0 0 0 .48.96H10l-1 8.84 8.5-11.2a.6.6 0 0 0-.48-.96H12z';
+
+const TRAFFIC_COLOR: Record<TrafficSpeed, string> = {
+  NORMAL: '#10b981',
+  SLOW: '#f59e0b',
+  TRAFFIC_JAM: '#ef4444',
+};
+
+/** Building colours per theme: low blocks pale, towers deeper, all in the brand's green-grey. */
+const BUILDING = {
+  light: { low: '#e6ece8', mid: '#cfdcd4', high: '#a8c1b3', opacity: 0.92 },
+  dark: { low: '#14211c', mid: '#1c3229', high: '#285040', opacity: 0.9 },
+} as const;
+
+const SKY = {
+  light: { sky: '#cfe9f7', horizon: '#eef6f2', fog: '#f2f7f4' },
+  dark: { sky: '#050b09', horizon: '#0d2019', fog: '#07110d' },
+} as const;
+
+type Theme = 'light' | 'dark';
 
 /** One entry per marker that should currently be on the map. */
 interface Entry {
@@ -114,587 +143,66 @@ function clusterSize(count: number): number {
 }
 
 /**
- * Icons are plain DOM built with `divIcon` — Leaflet's default marker images
- * resolve to URLs the bundler rewrites, and this also lets a pin be one cached
- * node rather than an image request. Tailwind only emits classes it can see
- * literally, so the palette is handed over in the `--pin` custom property and
- * the rest of the styling lives in globals.css.
+ * A station pin: the glowing bolt disc from before, now standing on a short
+ * stem over a soft ground shadow, so it reads as planted in the 3D scene.
+ * Styling lives in globals.css (`.ev-pin…`); the colour rides in `--pin`.
  */
-const iconCache = new Map<string, DivIcon>();
-
-function pinIcon(tone: StationAvailability): DivIcon {
-  const key = `p:${tone}`;
-  const cached = iconCache.get(key);
-  if (cached) return cached;
-
-  const pulse = tone === 'available' ? '<span class="ev-pin__pulse"></span>' : '';
-  const icon = divIcon({
-    className: 'ev-pin',
-    html:
-      `<span class="ev-pin__inner" style="--pin:${PIN_COLOR[tone]}">${pulse}` +
-      '<span class="ev-pin__dot"><svg viewBox="0 0 24 24" class="ev-pin__bolt" aria-hidden="true">' +
-      `<path d="${BOLT_PATH}" /></svg></span></span>`,
-    iconSize: [28, 28],
-    iconAnchor: [14, 14],
-  });
-
-  iconCache.set(key, icon);
-  return icon;
+/** The battery % a station's charging plug reports, rounded; null when unknown. */
+function socOf(station: MapStation): number | null {
+  const soc = station.charging?.socPercent;
+  return typeof soc === 'number' && Number.isFinite(soc) ? Math.round(Math.max(0, Math.min(100, soc))) : null;
 }
 
-function clusterIcon(count: number, tone: StationAvailability): DivIcon {
-  const key = `c:${count}:${tone}`;
-  const cached = iconCache.get(key);
-  if (cached) return cached;
+function pinElement(station: MapStation, tone: StationAvailability): HTMLElement {
+  const el = document.createElement('div');
+  const charging = (station.charging?.count ?? 0) > 0;
+  const soc = socOf(station);
+  el.className = 'ev-pin ev-pin--3d' + (charging ? ' is-charging' : '');
+  el.setAttribute('role', 'button');
+  const label = soc !== null ? `${station.name} · ${soc}%` : station.name;
+  el.setAttribute('aria-label', label);
+  el.title = label;
+  const pulse = tone === 'available' || charging ? '<span class="ev-pin__pulse"></span>' : '';
+  // A live battery reading floats over the pin, so a driver waiting for a
+  // plug sees from the map how close the car on it is to done.
+  const badge = charging
+    ? `<span class="ev-pin__soc">⚡${soc !== null ? `${soc}%` : ''}</span>`
+    : '';
+  el.innerHTML =
+    badge +
+    `<span class="ev-pin__inner" style="--pin:${PIN_COLOR[tone]}">${pulse}` +
+    '<span class="ev-pin__dot"><svg viewBox="0 0 24 24" class="ev-pin__bolt" aria-hidden="true">' +
+    `<path d="${BOLT_PATH}" /></svg></span></span>` +
+    `<span class="ev-pin__stem" style="--pin:${PIN_COLOR[tone]}"></span>` +
+    '<span class="ev-pin__shadow"></span>';
+  return el;
+}
 
+function clusterElement(count: number, tone: StationAvailability, label: string): HTMLElement {
+  const el = document.createElement('div');
+  el.className = 'ev-cluster';
+  el.setAttribute('role', 'button');
+  el.setAttribute('aria-label', label);
+  el.title = label;
   const size = clusterSize(count);
-  const icon = divIcon({
-    className: 'ev-cluster',
-    html:
-      `<span class="ev-cluster__inner" style="--pin:${PIN_COLOR[tone]};--size:${size}px">` +
-      `<span class="ev-cluster__count">${count}</span></span>`,
-    iconSize: [size, size],
-    iconAnchor: [size / 2, size / 2],
-  });
-
-  iconCache.set(key, icon);
-  return icon;
+  el.innerHTML =
+    `<span class="ev-cluster__inner" style="--pin:${PIN_COLOR[tone]};--size:${size}px">` +
+    `<span class="ev-cluster__count">${count}</span></span>`;
+  return el;
 }
 
-const userIcon = divIcon({
-  className: 'ev-me',
-  html: '<span class="ev-me__pulse"></span><span class="ev-me__dot"></span>',
-  iconSize: [18, 18],
-  iconAnchor: [9, 9],
-});
-
-/**
- * Builds the marker layer by hand rather than rendering a React element per
- * station. Panning and zooming then cost one pass over the stations plus a key
- * diff — React never re-reconciles the marker tree, which is what keeps the
- * frame rate steady however large the network grows.
- */
-function StationLayer({
-  stations,
-  selectedId,
-  onSelect,
-}: {
-  stations: MapStation[];
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
-}) {
-  const map = useMap();
-
-  const groupRef = useRef<LayerGroup | null>(null);
-  const markersRef = useRef(new Map<string, Marker>());
-  const stationsRef = useRef(stations);
-  const selectedRef = useRef(selectedId);
-  const onSelectRef = useRef(onSelect);
-
-  useEffect(() => {
-    onSelectRef.current = onSelect;
-  }, [onSelect]);
-
-  /** Grows the marker whose station the panel has focused. */
-  const applySelection = useCallback(() => {
-    const wanted = selectedRef.current;
-    for (const [key, m] of markersRef.current) {
-      const el = m.getElement();
-      if (!el) continue;
-      const isSelected = wanted !== null && (key.startsWith(`s:${wanted}:`) || key.includes(wanted));
-      el.classList.toggle('is-selected', isSelected);
-      m.setZIndexOffset(isSelected ? 900 : key.startsWith('c:') ? 400 : 100);
-    }
-  }, []);
-
-  const render = useCallback(() => {
-    const group = groupRef.current;
-    if (!group) return;
-
-    const zoom = map.getZoom();
-    const bounds = map.getBounds().pad(VIEWPORT_PAD);
-    const wantedId = selectedRef.current;
-
-    // Filter stations visible inside or near the viewport
-    const visible = stationsRef.current.filter((s) => bounds.contains([s.lat, s.lng]));
-
-    // Project each visible station to screen pixel space at current zoom
-    const projected = visible.map((station) => ({
-      station,
-      pt: map.project([station.lat, station.lng], zoom),
-    }));
-
-    // Detect co-located / close stations (within 28px in screen coordinates)
-    const groups: Array<Array<{ station: MapStation; pt: { x: number; y: number } }>> = [];
-    const visited = new Set<string>();
-
-    for (let i = 0; i < projected.length; i++) {
-      const item = projected[i]!;
-      if (visited.has(item.station.id)) continue;
-
-      const g = [item];
-      visited.add(item.station.id);
-
-      for (let j = i + 1; j < projected.length; j++) {
-        const other = projected[j]!;
-        if (visited.has(other.station.id)) continue;
-        const dist = Math.hypot(item.pt.x - other.pt.x, item.pt.y - other.pt.y);
-        if (dist < 28) {
-          g.push(other);
-          visited.add(other.station.id);
-        }
-      }
-      groups.push(g);
-    }
-
-    const next = new Map<string, Entry>();
-
-    for (const g of groups) {
-      if (g.length === 1) {
-        const { station } = g[0]!;
-        next.set(`s:${station.id}:${station.availability}`, {
-          lat: station.lat,
-          lng: station.lng,
-          station,
-          count: 1,
-          tone: station.availability,
-        });
-      } else if (zoom >= SELECTED_ZOOM) {
-        // At street level (zoom >= 16), disperse co-located stations slightly so
-        // each station has its own distinct, clickable pin (e.g. West and East chargers)
-        const count = g.length;
-        const cx = g.reduce((sum, item) => sum + item.pt.x, 0) / count;
-        const cy = g.reduce((sum, item) => sum + item.pt.y, 0) / count;
-        const radius = count === 2 ? 18 : 22;
-
-        g.forEach((item, idx) => {
-          let ox = cx;
-          let oy = cy;
-          if (count === 2) {
-            ox = idx === 0 ? cx - radius : cx + radius;
-          } else {
-            const angle = (2 * Math.PI * idx) / count - Math.PI / 2;
-            ox = cx + radius * Math.cos(angle);
-            oy = cy + radius * Math.sin(angle);
-          }
-          const pos = map.unproject([ox, oy], zoom);
-          next.set(`s:${item.station.id}:${item.station.availability}`, {
-            lat: pos.lat,
-            lng: pos.lng,
-            station: item.station,
-            count: 1,
-            tone: item.station.availability,
-          });
-        });
-      } else {
-        // Co-located or nearby stations: at zoom < 16, keep them grouped in a cluster marker
-        const first = g[0]!.station;
-        const members = g.map((item) => item.station);
-        const tone = clusterTone(members);
-        const key = `c:${members.map((s) => s.id).sort().join(',')}:${tone}`;
-        next.set(key, {
-          lat: first.lat,
-          lng: first.lng,
-          members,
-          count: g.length,
-          tone,
-        });
-      }
-    }
-
-    const current = markersRef.current;
-
-    for (const [key, m] of current) {
-      if (next.has(key)) continue;
-      group.removeLayer(m);
-      current.delete(key);
-    }
-
-    for (const [key, entry] of next) {
-      const existing = current.get(key);
-      if (existing) {
-        existing.setLatLng([entry.lat, entry.lng]);
-        continue;
-      }
-
-      if (entry.station) {
-        const station = entry.station;
-        const label = station.name;
-        const isSelected = station.id === wantedId;
-        const m = createMarker([entry.lat, entry.lng], {
-          icon: pinIcon(entry.tone),
-          title: label,
-          riseOnHover: true,
-          zIndexOffset: isSelected ? 900 : 100,
-        });
-
-        m.on('click', (e) => {
-          if (e && e.originalEvent) {
-            e.originalEvent.stopPropagation();
-          }
-          if (map.getZoom() < SELECTED_ZOOM) {
-            map.flyTo([entry.lat, entry.lng], SELECTED_ZOOM, { duration: 0.5 });
-          }
-          onSelectRef.current(station.id);
-        });
-
-        group.addLayer(m);
-        current.set(key, m);
-
-        const el = m.getElement();
-        if (el) {
-          el.setAttribute('role', 'button');
-          el.setAttribute('aria-label', label);
-          el.style.cursor = 'pointer';
-        }
-      } else if (entry.members && entry.members.length > 0) {
-        const members = entry.members;
-        const label = `${entry.count} цэнэглэх станц`;
-        const hasSelected = wantedId ? members.some((s) => s.id === wantedId) : false;
-        const m = createMarker([entry.lat, entry.lng], {
-          icon: clusterIcon(entry.count, entry.tone),
-          title: label,
-          riseOnHover: true,
-          zIndexOffset: hasSelected ? 950 : 400,
-        });
-
-        m.on('click', (e) => {
-          if (e && e.originalEvent) {
-            e.originalEvent.stopPropagation();
-          }
-
-          // Cycle through members if one is already selected, or pick the first available
-          const currentSelected = selectedRef.current;
-          const currentIndex = members.findIndex((s) => s.id === currentSelected);
-          let targetStation: MapStation | undefined;
-          if (currentIndex >= 0) {
-            targetStation = members[(currentIndex + 1) % members.length];
-          } else {
-            targetStation = members.find((s) => s.availability === 'available') || members[0];
-          }
-
-          // Smoothly zoom map towards this station
-          const currentZoom = map.getZoom();
-          const targetZoom = Math.min(map.getMaxZoom(), Math.max(currentZoom + 2, SELECTED_ZOOM));
-          map.flyTo([entry.lat, entry.lng], targetZoom, { duration: 0.5 });
-
-          // Directly select and show the station without any popup modal
-          if (targetStation) {
-            onSelectRef.current(targetStation.id);
-          }
-        });
-
-        group.addLayer(m);
-        current.set(key, m);
-
-        const el = m.getElement();
-        if (el) {
-          el.setAttribute('role', 'button');
-          el.setAttribute('aria-label', label);
-          el.style.cursor = 'pointer';
-        }
-      }
-    }
-
-    applySelection();
-  }, [map, applySelection]);
-
-  useEffect(() => {
-    const group = layerGroup().addTo(map);
-    const markers = markersRef.current;
-    groupRef.current = group;
-
-    // Markers are rebuilt once a gesture settles, never per frame: during a pan
-    // or a zoom animation Leaflet simply transforms the nodes already in place.
-    let frame = 0;
-    const schedule = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        render();
-      });
-    };
-
-    map.on('moveend', schedule);
-    map.on('zoomend', schedule);
-    map.on('resize', schedule);
-    schedule();
-
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      map.off('moveend', schedule);
-      map.off('zoomend', schedule);
-      map.off('resize', schedule);
-      group.remove();
-      groupRef.current = null;
-      markers.clear();
-    };
-  }, [map, render]);
-
-  useEffect(() => {
-    stationsRef.current = stations;
-    render();
-  }, [stations, render]);
-
-  useEffect(() => {
-    selectedRef.current = selectedId;
-    render();
-  }, [selectedId, render]);
-
-  return null;
-}
-
-/** Brings the focused station in close, without yanking a view that is already there. */
-function FollowSelection({ station }: { station: MapStation | undefined }) {
-  const map = useMap();
-  const lat = station?.lat;
-  const lng = station?.lng;
-
-  useEffect(() => {
-    if (lat === undefined || lng === undefined) return;
-    const target: LatLngExpression = [lat, lng];
-    // Already at street level and comfortably in view: a short pan reads better
-    // than another zoom. The padding clears the search bar above and the station
-    // sheet below, so the pin never lands underneath the chrome describing it.
-    if (map.getZoom() >= SELECTED_ZOOM && map.getBounds().pad(-0.15).contains(target)) {
-      map.panInside(target, {
-        paddingTopLeft: [28, CHROME_TOP_PX],
-        paddingBottomRight: [28, CHROME_BOTTOM_PX],
-      });
-      return;
-    }
-    map.flyTo(target, Math.max(map.getZoom(), SELECTED_ZOOM), { duration: 0.6 });
-  }, [lat, lng, map]);
-
-  return null;
-}
-
-/** A click on empty map closes the station that was open. */
-function DeselectOnMapClick({ onSelect }: { onSelect: (id: string | null) => void }) {
-  const map = useMap();
-  const onSelectRef = useRef(onSelect);
-
-  useEffect(() => {
-    onSelectRef.current = onSelect;
-  });
-
-  useEffect(() => {
-    // Marker clicks do not bubble to the map, so this only sees the map itself.
-    const handler = () => onSelectRef.current(null);
-    map.on('click', handler);
-    return () => {
-      map.off('click', handler);
-    };
-  }, [map]);
-
-  return null;
-}
-
-/** Tells the page which part of the map is on screen, once each gesture settles. */
-function ViewportReporter({ onViewChange }: { onViewChange?: (view: ViewBounds) => void }) {
-  const map = useMap();
-  const callbackRef = useRef(onViewChange);
-
-  useEffect(() => {
-    callbackRef.current = onViewChange;
-  });
-
-  useEffect(() => {
-    const report = () => {
-      const bounds = map.getBounds();
-      callbackRef.current?.({
-        south: bounds.getSouth(),
-        west: bounds.getWest(),
-        north: bounds.getNorth(),
-        east: bounds.getEast(),
-      });
-    };
-    map.on('moveend', report);
-    report();
-    return () => {
-      map.off('moveend', report);
-    };
-  }, [map]);
-
-  return null;
-}
-
-/** Frames the whole result set — on load, on a filter change, and on demand. */
-function FitToStations({
-  stations,
-  fitNonce,
-  paused,
-}: {
-  stations: MapStation[];
-  fitNonce: number;
-  paused: boolean;
-}) {
-  const map = useMap();
-  const signature = stations.map((s) => s.id).join('|');
-  const pausedRef = useRef(paused);
-  const stationsRef = useRef(stations);
-  const firstFit = useRef(true);
-  const lastNonce = useRef(fitNonce);
-
-  useEffect(() => {
-    pausedRef.current = paused;
-    stationsRef.current = stations;
-  });
-
-  useEffect(() => {
-    if (!signature) return;
-    // A station the visitor just picked owns the view; refitting would fight it.
-    if (pausedRef.current) return;
-
-    const coords = stationsRef.current.map((s) => [s.lat, s.lng] as [number, number]);
-    // A list refresh or a filter that still leaves stations on screen keeps the
-    // driver's view; only "fit" or a result set entirely off screen moves it.
-    // The first load always frames every station.
-    const asked = firstFit.current || lastNonce.current !== fitNonce;
-    firstFit.current = false;
-    lastNonce.current = fitNonce;
-    if (!asked) {
-      const view = map.getBounds();
-      if (coords.some((c) => view.contains(c))) return;
-    }
-    if (coords.length === 1) {
-      map.setView(coords[0]!, Math.max(map.getZoom(), 14), { animate: true });
-      return;
-    }
-    // Keep stations clear of the search bar on top and, from `sm` up, of the
-    // 320px station list docked on the right.
-    const wide = map.getSize().x >= 640;
-    map.flyToBounds(latLngBounds(coords), {
-      paddingTopLeft: [48, CHROME_TOP_PX],
-      paddingBottomRight: [wide ? 360 : 48, wide ? 60 : CHROME_BOTTOM_PX / 2],
-      maxZoom: MAX_FIT_ZOOM,
-      duration: 0.6,
-    });
-  }, [signature, fitNonce, map]);
-
-  return null;
-}
-
-function UserMarker({ origin }: { origin: { lat: number; lng: number } | null }) {
-  const map = useMap();
-  const lat = origin?.lat;
-  const lng = origin?.lng;
-
-  useEffect(() => {
-    if (lat === undefined || lng === undefined) return;
-    const m = createMarker([lat, lng], {
-      icon: userIcon,
-      interactive: false,
-      keyboard: false,
-      zIndexOffset: 800,
-    }).addTo(map);
-    map.flyTo([lat, lng], Math.max(map.getZoom(), 13), { duration: 0.7 });
-    return () => {
-      m.remove();
-    };
-  }, [lat, lng, map]);
-
-  return null;
-}
-
-/** How long the wheel must stay still before the next scroll can zoom again. */
-const WHEEL_GESTURE_GAP_MS = 220;
-
-/**
- * One scroll is one zoom level, centred on the pointer — the wheel zooms the
- * map straight away, and the page below is reached with the hero's scroll-down
- * button. Leaflet's own wheel zoom turns the stream of events a trackpad or a
- * smooth-scrolling mouse sends for a single flick into several levels; this
- * takes the first event of a gesture and ignores the rest until it goes quiet.
- */
-function SteppedWheelZoom() {
-  const map = useMap();
-
-  useEffect(() => {
-    const container = map.getContainer();
-    let locked = false;
-    let quiet: ReturnType<typeof setTimeout> | undefined;
-
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      if (Math.abs(event.deltaY) < 1) return;
-
-      clearTimeout(quiet);
-      quiet = setTimeout(() => {
-        locked = false;
-      }, WHEEL_GESTURE_GAP_MS);
-      if (locked) return;
-      locked = true;
-
-      const around = map.containerPointToLatLng(map.mouseEventToContainerPoint(event));
-      const next = map.getZoom() + (event.deltaY < 0 ? 1 : -1);
-      map.setZoomAround(around, Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), next)));
-    };
-
-    container.addEventListener('wheel', onWheel, { passive: false });
-    return () => {
-      container.removeEventListener('wheel', onWheel);
-      clearTimeout(quiet);
-    };
-  }, [map]);
-
-  return null;
-}
-
-const TRAFFIC_COLOR: Record<TrafficSpeed, string> = {
-  NORMAL: '#10b981',
-  SLOW: '#f59e0b',
-  TRAFFIC_JAM: '#ef4444',
-};
-
-/**
- * The route on our own map: a soft glow under the line, then each stretch in
- * emerald (moving), orange (slow) or red (jammed), like Google Maps. Fits the
- * view to the whole trip when a new route arrives.
- */
-function RouteLayer({ route }: { route: DrivingRoute | null | undefined }) {
-  const map = useMap();
-
-  useEffect(() => {
-    if (!route || route.points.length < 2) return;
-    const group = layerGroup().addTo(map);
-    const all = route.points;
-
-    createPolyline(all, { color: '#34d399', weight: 16, opacity: 0.22, interactive: false }).addTo(group);
-    // White casing so the colours read on any tile.
-    createPolyline(all, { color: '#ffffff', weight: 9, opacity: 0.9, interactive: false }).addTo(group);
-
-    const spans = route.traffic.length
-      ? route.traffic
-      : [{ start: 0, end: all.length - 1, speed: 'NORMAL' as const }];
-    for (const span of spans) {
-      createPolyline(all.slice(span.start, span.end + 1), {
-        color: TRAFFIC_COLOR[span.speed],
-        weight: span.speed === 'NORMAL' ? 6 : 7,
-        opacity: 1,
-        lineCap: 'round',
-        lineJoin: 'round',
-        interactive: false,
-        className: 'ev-route-line',
-      }).addTo(group);
-    }
-
-    map.flyToBounds(latLngBounds(all), {
-      paddingTopLeft: [40, CHROME_TOP_PX + 20],
-      paddingBottomRight: [40, CHROME_BOTTOM_PX],
-      duration: 0.8,
-      maxZoom: 16,
-    });
-    return () => {
-      group.remove();
-    };
-  }, [route, map]);
-
-  return null;
+function userElement(): HTMLElement {
+  const el = document.createElement('div');
+  el.className = 'ev-me';
+  el.style.width = '18px';
+  el.style.height = '18px';
+  el.style.position = 'relative';
+  el.innerHTML = '<span class="ev-me__pulse"></span><span class="ev-me__dot"></span>';
+  return el;
 }
 
 /** The site theme, which `theme-toggle` keeps on <html data-theme>. */
-function useSiteTheme(): 'light' | 'dark' {
+function useSiteTheme(): Theme {
   return useSyncExternalStore(
     (onChange) => {
       const observer = new MutationObserver(onChange);
@@ -706,54 +214,147 @@ function useSiteTheme(): 'light' | 'dark' {
   );
 }
 
-/** Google road tiles with live traffic for the theme, when the backend has a key. */
-function useTrafficTiles(theme: 'light' | 'dark'): string | null {
-  const [tiles, setTiles] = useState<Partial<Record<'light' | 'dark', string | null>>>({});
-  useEffect(() => {
-    if (theme in tiles) return;
-    let live = true;
-    void fetchTrafficTiles(theme).then((url) => {
-      if (live) setTiles((prev) => ({ ...prev, [theme]: url }));
-    });
-    return () => {
-      live = false;
-    };
-  }, [theme, tiles]);
-  return tiles[theme] ?? null;
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function MapApi({ onReady }: { onReady?: (api: HeroMapApi) => void }) {
-  const map = useMap();
-
-  useEffect(() => {
-    onReady?.({ zoomIn: () => map.zoomIn(), zoomOut: () => map.zoomOut() });
-  }, [map, onReady]);
-
-  return null;
+/**
+ * Replaces whatever building layer the style ships with by one extruded from
+ * real heights, tinted for the theme, sitting under the labels so street and
+ * place names always stay readable.
+ */
+function addBuildings(map: MlMap, theme: Theme) {
+  const style = map.getStyle() as StyleSpecification | undefined;
+  if (!style) return;
+  for (const layer of style.layers) {
+    if (layer.type === 'fill-extrusion') map.removeLayer(layer.id);
+  }
+  const source = Object.entries(style.sources).find(([, s]) => s.type === 'vector')?.[0];
+  if (!source) return;
+  const firstSymbol = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
+  const c = BUILDING[theme];
+  map.addLayer(
+    {
+      id: 'ev-buildings-3d',
+      type: 'fill-extrusion',
+      source,
+      'source-layer': 'building',
+      minzoom: BUILDINGS_MIN_ZOOM,
+      filter: ['!=', ['get', 'hide_3d'], true],
+      paint: {
+        'fill-extrusion-color': [
+          'interpolate',
+          ['linear'],
+          ['coalesce', ['get', 'render_height'], 8],
+          0,
+          c.low,
+          40,
+          c.mid,
+          150,
+          c.high,
+        ],
+        // Buildings grow out of the ground as you zoom in instead of popping.
+        'fill-extrusion-height': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          BUILDINGS_MIN_ZOOM,
+          0,
+          BUILDINGS_MIN_ZOOM + 1,
+          ['coalesce', ['get', 'render_height'], 8],
+        ],
+        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+        'fill-extrusion-opacity': c.opacity,
+        'fill-extrusion-vertical-gradient': true,
+      },
+    },
+    firstSymbol,
+  );
 }
 
-/** Leaflet only remeasures on a window resize; the hero also changes size on its own. */
-function ResizeWatcher() {
-  const map = useMap();
-
-  useEffect(() => {
-    const container = map.getContainer();
-    let frame = 0;
-    const observer = new ResizeObserver(() => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        map.invalidateSize({ animate: false });
-      });
+/** Sky, horizon haze and a soft key light, so the tilted view has depth. */
+function addAtmosphere(map: MlMap, theme: Theme) {
+  const s = SKY[theme];
+  try {
+    map.setSky({
+      'sky-color': s.sky,
+      'horizon-color': s.horizon,
+      'fog-color': s.fog,
+      'sky-horizon-blend': 0.6,
+      'horizon-fog-blend': 0.7,
+      'fog-ground-blend': 0.85,
     });
-    observer.observe(container);
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
-  }, [map]);
+  } catch {
+    // An older renderer without sky support just shows the plain background.
+  }
+  map.setLight({
+    anchor: 'viewport',
+    color: '#ffffff',
+    intensity: theme === 'dark' ? 0.28 : 0.4,
+    position: [1.4, 200, 35],
+  });
+}
 
-  return null;
+const ROUTE_SOURCE = 'ev-route';
+
+/** The route on our own map: a glow, a white casing, then each stretch coloured by traffic. */
+function drawRoute(map: MlMap, route: DrivingRoute | null | undefined) {
+  for (const id of ['ev-route-glow', 'ev-route-casing', 'ev-route-line']) {
+    if (map.getLayer(id)) map.removeLayer(id);
+  }
+  if (map.getSource(ROUTE_SOURCE)) map.removeSource(ROUTE_SOURCE);
+  if (!route || route.points.length < 2) return;
+
+  const all = route.points.map(([lat, lng]) => [lng, lat] as [number, number]);
+  const spans = route.traffic.length
+    ? route.traffic
+    : [{ start: 0, end: all.length - 1, speed: 'NORMAL' as const }];
+
+  map.addSource(ROUTE_SOURCE, {
+    type: 'geojson',
+    data: {
+      type: 'FeatureCollection',
+      features: [
+        { type: 'Feature', properties: { kind: 'whole' }, geometry: { type: 'LineString', coordinates: all } },
+        ...spans.map((span) => ({
+          type: 'Feature' as const,
+          properties: { kind: 'span', color: TRAFFIC_COLOR[span.speed] },
+          geometry: { type: 'LineString' as const, coordinates: all.slice(span.start, span.end + 1) },
+        })),
+      ],
+    },
+  });
+  const round = { 'line-cap': 'round', 'line-join': 'round' } as const;
+  map.addLayer({
+    id: 'ev-route-glow',
+    type: 'line',
+    source: ROUTE_SOURCE,
+    filter: ['==', ['get', 'kind'], 'whole'],
+    layout: round,
+    paint: { 'line-color': '#34d399', 'line-width': 18, 'line-opacity': 0.25, 'line-blur': 6 },
+  });
+  map.addLayer({
+    id: 'ev-route-casing',
+    type: 'line',
+    source: ROUTE_SOURCE,
+    filter: ['==', ['get', 'kind'], 'whole'],
+    layout: round,
+    paint: { 'line-color': '#ffffff', 'line-width': 10, 'line-opacity': 0.95 },
+  });
+  map.addLayer({
+    id: 'ev-route-line',
+    type: 'line',
+    source: ROUTE_SOURCE,
+    filter: ['==', ['get', 'kind'], 'span'],
+    layout: round,
+    paint: { 'line-color': ['get', 'color'], 'line-width': 6.5 },
+  });
+}
+
+function boundsOf(points: Array<[number, number]>): LngLatBoundsLike {
+  const b = new maplibregl.LngLatBounds();
+  for (const [lng, lat] of points) b.extend([lng, lat]);
+  return b;
 }
 
 export function HeroMap({
@@ -769,52 +370,378 @@ export function HeroMap({
 }: HeroMapProps) {
   const { d } = useI18n();
   const theme = useSiteTheme();
-  const trafficTiles = useTrafficTiles(theme);
-  const selected = stations.find((s) => s.id === selectedId);
-  const center: [number, number] = [publicEnv.defaultCenter.lat, publicEnv.defaultCenter.lng];
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [map, setMap] = useState<MlMap | null>(null);
 
-  return (
-    <MapContainer
-      center={center}
-      zoom={publicEnv.defaultZoom}
-      minZoom={4}
-      maxZoom={19}
-      zoomControl={false}
-      // Wheel zoom is handled by SteppedWheelZoom below: one scroll, one level.
-      scrollWheelZoom={false}
-      className={className}
-      aria-label={d.stations.mapAria}
-    >
-      <TileLayer
-        // Google tiles carry live traffic (and are styled for the theme);
-        // the configured tiles are the fallback.
-        key={trafficTiles ?? 'default'}
-        url={trafficTiles ?? publicEnv.mapTileUrl}
-        attribution={trafficTiles ? '&copy; Google' : publicEnv.mapAttribution}
-        maxZoom={19}
-        // Tiles are only swapped once a gesture settles, and a ring of tiles is
-        // kept around the viewport so panning reveals cached tiles, not gaps.
-        //
-        // `detectRetina` is deliberately off: it fetches a zoom level deeper and
-        // renders at half size, which is four times the tile requests, decodes
-        // and composited layers for a sharpness gain that is barely visible
-        // below 2x. Panning felt slow long before the frame budget was the
-        // problem, because the map was waiting on four times the network.
-        updateWhenZooming={false}
-        keepBuffer={2}
-      />
-      <MapApi onReady={onReady} />
-      <SteppedWheelZoom />
-      <ResizeWatcher />
-      <FitToStations stations={stations} fitNonce={fitNonce} paused={selectedId !== null} />
-      <StationLayer stations={stations} selectedId={selectedId} onSelect={onSelect} />
-      <DeselectOnMapClick onSelect={onSelect} />
-      <ViewportReporter onViewChange={onViewChange} />
-      {/* The user's marker flies to them first; when locating also picked the
-          nearest station, that selection's fly runs after and wins. */}
-      <UserMarker origin={origin} />
-      <RouteLayer route={route} />
-      <FollowSelection station={selected} />
-    </MapContainer>
-  );
+  // Latest props for handlers that are bound once.
+  const stationsRef = useRef(stations);
+  const selectedRef = useRef(selectedId);
+  const onSelectRef = useRef(onSelect);
+  const onViewRef = useRef(onViewChange);
+  const routeRef = useRef(route);
+  const themeRef = useRef(theme);
+  const markersRef = useRef(new Map<string, Marker>());
+  const renderRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    stationsRef.current = stations;
+    selectedRef.current = selectedId;
+    onSelectRef.current = onSelect;
+    onViewRef.current = onViewChange;
+    routeRef.current = route;
+  });
+
+  // ---- Create the map once ------------------------------------------------
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const reduced = prefersReducedMotion();
+    const m = new maplibregl.Map({
+      container,
+      style: STYLE_URL[themeRef.current],
+      center: [publicEnv.defaultCenter.lng, publicEnv.defaultCenter.lat],
+      zoom: publicEnv.defaultZoom,
+      pitch: reduced ? 0 : TILT_PITCH,
+      bearing: reduced ? 0 : TILT_BEARING,
+      minZoom: 4,
+      maxZoom: 19,
+      maxPitch: 75,
+      attributionControl: { compact: true },
+      // Smooth, continuous zoom; touch rotate and two-finger tilt stay on.
+      dragRotate: true,
+      touchPitch: true,
+      fadeDuration: 150,
+    });
+    m.touchZoomRotate.enableRotation();
+
+    // Re-applied after every style load, including theme switches.
+    const onStyle = () => {
+      addBuildings(m, themeRef.current);
+      addAtmosphere(m, themeRef.current);
+      drawRoute(m, routeRef.current);
+    };
+    m.on('style.load', onStyle);
+
+    // A click on empty map closes the station that was open. Clicks on a pin
+    // or cluster land on their own DOM and are skipped here.
+    m.on('click', (e) => {
+      const target = e.originalEvent.target as HTMLElement | null;
+      if (target?.closest('.ev-pin, .ev-cluster')) return;
+      onSelectRef.current(null);
+    });
+
+    const report = () => {
+      const b = m.getBounds();
+      onViewRef.current?.({ south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() });
+    };
+    m.on('moveend', report);
+    m.once('load', report);
+
+    // The hero changes size on its own (not only with the window).
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        m.resize();
+      });
+    });
+    observer.observe(container);
+
+    setMap(m);
+    const markers = markersRef.current;
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      observer.disconnect();
+      for (const mk of markers.values()) mk.remove();
+      markers.clear();
+      m.remove();
+      setMap(null);
+    };
+  }, []);
+
+  // ---- Theme switch: swap the style; buildings and route follow on style.load
+  useEffect(() => {
+    if (!map || themeRef.current === theme) return;
+    themeRef.current = theme;
+    map.setStyle(STYLE_URL[theme]);
+  }, [map, theme]);
+
+  // ---- Hand the controls to the page --------------------------------------
+  useEffect(() => {
+    if (!map) return;
+    onReady?.({
+      zoomIn: () => map.zoomIn({ duration: 300 }),
+      zoomOut: () => map.zoomOut({ duration: 300 }),
+      toggleTilt: () => {
+        const flat = map.getPitch() < 10;
+        map.easeTo({
+          pitch: flat ? TILT_PITCH : 0,
+          bearing: flat ? TILT_BEARING : 0,
+          duration: 700,
+        });
+        return flat ? '3d' : '2d';
+      },
+      resetNorth: () => map.easeTo({ bearing: 0, duration: 500 }),
+    });
+  }, [map, onReady]);
+
+  // ---- Station markers -----------------------------------------------------
+  useEffect(() => {
+    if (!map) return;
+    const markers = markersRef.current;
+
+    const applySelection = () => {
+      const wanted = selectedRef.current;
+      for (const [key, mk] of markers) {
+        const el = mk.getElement();
+        const isSelected = wanted !== null && key.split(':')[1]!.split(',').includes(wanted);
+        el.classList.toggle('is-selected', isSelected);
+        el.style.zIndex = isSelected ? '9' : key.startsWith('c:') ? '4' : '1';
+      }
+    };
+
+    const render = () => {
+      const zoom = map.getZoom();
+      const { clientWidth: w, clientHeight: h } = map.getContainer();
+      const wantedId = selectedRef.current;
+
+      // Project to screen space: with a tilted camera that is the only measure
+      // of "close together" that matches what the driver sees.
+      const projected: Array<{ station: MapStation; x: number; y: number }> = [];
+      for (const station of stationsRef.current) {
+        const p = map.project([station.lng, station.lat]);
+        if (p.x < -VIEWPORT_PAD_PX || p.y < -VIEWPORT_PAD_PX || p.x > w + VIEWPORT_PAD_PX || p.y > h + VIEWPORT_PAD_PX) {
+          continue;
+        }
+        projected.push({ station, x: p.x, y: p.y });
+      }
+
+      const groups: Array<typeof projected> = [];
+      const visited = new Set<string>();
+      for (let i = 0; i < projected.length; i++) {
+        const item = projected[i]!;
+        if (visited.has(item.station.id)) continue;
+        const g = [item];
+        visited.add(item.station.id);
+        for (let j = i + 1; j < projected.length; j++) {
+          const other = projected[j]!;
+          if (visited.has(other.station.id)) continue;
+          if (Math.hypot(item.x - other.x, item.y - other.y) < CLUSTER_PX) {
+            g.push(other);
+            visited.add(other.station.id);
+          }
+        }
+        groups.push(g);
+      }
+
+      const next = new Map<string, Entry>();
+      for (const g of groups) {
+        if (g.length === 1) {
+          const { station } = g[0]!;
+          next.set(`s:${station.id}:${station.availability}:${socOf(station) ?? (station.charging ? "c" : "")}`, {
+            lat: station.lat,
+            lng: station.lng,
+            station,
+            count: 1,
+            tone: station.availability,
+          });
+        } else if (zoom >= SELECTED_ZOOM - 0.5) {
+          // At street level, fan co-located stations out so each gets its own pin.
+          const count = g.length;
+          const cx = g.reduce((sum, it) => sum + it.x, 0) / count;
+          const cy = g.reduce((sum, it) => sum + it.y, 0) / count;
+          const radius = count === 2 ? 20 : 26;
+          g.forEach((it, idx) => {
+            const angle = count === 2 ? (idx === 0 ? Math.PI : 0) : (2 * Math.PI * idx) / count - Math.PI / 2;
+            const pos = map.unproject([cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)]);
+            next.set(`s:${it.station.id}:${it.station.availability}:${socOf(it.station) ?? (it.station.charging ? "c" : "")}`, {
+              lat: pos.lat,
+              lng: pos.lng,
+              station: it.station,
+              count: 1,
+              tone: it.station.availability,
+            });
+          });
+        } else {
+          const members = g.map((it) => it.station);
+          const tone = clusterTone(members);
+          const first = members[0]!;
+          next.set(`c:${members.map((s) => s.id).sort().join(',')}:${tone}`, {
+            lat: first.lat,
+            lng: first.lng,
+            members,
+            count: g.length,
+            tone,
+          });
+        }
+      }
+
+      for (const [key, mk] of markers) {
+        if (next.has(key)) continue;
+        mk.remove();
+        markers.delete(key);
+      }
+
+      for (const [key, entry] of next) {
+        const existing = markers.get(key);
+        if (existing) {
+          existing.setLngLat([entry.lng, entry.lat]);
+          continue;
+        }
+
+        if (entry.station) {
+          const station = entry.station;
+          const el = pinElement(station, entry.tone);
+          el.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            onSelectRef.current(station.id);
+          });
+          const mk = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+            .setLngLat([entry.lng, entry.lat])
+            .addTo(map);
+          if (station.id === wantedId) el.classList.add('is-selected');
+          markers.set(key, mk);
+        } else if (entry.members?.length) {
+          const members = entry.members;
+          const el = clusterElement(entry.count, entry.tone, `${entry.count} цэнэглэх станц`);
+          el.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            // Zoom into the bubble and open its best station; a second click cycles.
+            const current = selectedRef.current;
+            const idx = members.findIndex((s) => s.id === current);
+            const target =
+              idx >= 0
+                ? members[(idx + 1) % members.length]
+                : members.find((s) => s.availability === 'available') || members[0];
+            map.flyTo({
+              center: [entry.lng, entry.lat],
+              zoom: Math.min(map.getMaxZoom(), Math.max(map.getZoom() + 2, SELECTED_ZOOM)),
+              duration: 900,
+              essential: true,
+            });
+            if (target) onSelectRef.current(target.id);
+          });
+          const mk = new maplibregl.Marker({ element: el, anchor: 'center' })
+            .setLngLat([entry.lng, entry.lat])
+            .addTo(map);
+          markers.set(key, mk);
+        }
+      }
+      applySelection();
+    };
+    renderRef.current = render;
+
+    // Rebuilt once a gesture settles, never per frame: during a move the
+    // library repositions the existing nodes itself.
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        render();
+      });
+    };
+    map.on('moveend', schedule);
+    map.on('resize', schedule);
+    if (map.loaded()) schedule();
+    else map.once('load', schedule);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      map.off('moveend', schedule);
+      map.off('resize', schedule);
+    };
+  }, [map]);
+
+  useEffect(() => {
+    renderRef.current();
+  }, [stations, selectedId]);
+
+  // ---- Frame the whole result set: on load, on a filter change, on demand ---
+  const signature = stations.map((s) => s.id).join('|');
+  const firstFit = useRef(true);
+  const lastNonce = useRef(fitNonce);
+  useEffect(() => {
+    if (!map || !signature) return;
+    // A station the visitor just picked owns the view; refitting would fight it.
+    if (selectedRef.current !== null) return;
+    const coords = stationsRef.current.map((s) => [s.lng, s.lat] as [number, number]);
+    const asked = firstFit.current || lastNonce.current !== fitNonce;
+    firstFit.current = false;
+    lastNonce.current = fitNonce;
+    if (!asked) {
+      const view = map.getBounds();
+      if (coords.some((c) => view.contains(c))) return;
+    }
+    if (coords.length === 1) {
+      map.easeTo({ center: coords[0]!, zoom: Math.max(map.getZoom(), 14), duration: 700 });
+      return;
+    }
+    // Clear of the search bar on top and, from `sm` up, the 320px station list.
+    const wide = map.getContainer().clientWidth >= 640;
+    map.fitBounds(boundsOf(coords), {
+      padding: {
+        top: CHROME_TOP_PX,
+        left: 48,
+        right: wide ? 360 : 48,
+        bottom: wide ? 60 : CHROME_BOTTOM_PX / 2,
+      },
+      maxZoom: MAX_FIT_ZOOM,
+      pitch: map.getPitch(),
+      bearing: map.getBearing(),
+      duration: 900,
+    });
+  }, [map, signature, fitNonce]);
+
+  // ---- Fly to the focused station, swooping down into the 3D street view ---
+  const selected = stations.find((s) => s.id === selectedId);
+  const selLat = selected?.lat;
+  const selLng = selected?.lng;
+  useEffect(() => {
+    if (!map || selLat === undefined || selLng === undefined) return;
+    const reduced = prefersReducedMotion();
+    map.flyTo({
+      center: [selLng, selLat],
+      zoom: Math.max(map.getZoom(), SELECTED_ZOOM),
+      pitch: reduced || map.getPitch() < 10 ? map.getPitch() : FOCUS_PITCH,
+      padding: { top: CHROME_TOP_PX, bottom: CHROME_BOTTOM_PX, left: 28, right: 28 },
+      duration: reduced ? 0 : 1100,
+      curve: 1.3,
+      essential: true,
+    });
+  }, [map, selLat, selLng]);
+
+  // ---- The visitor's position ------------------------------------------------
+  const oLat = origin?.lat;
+  const oLng = origin?.lng;
+  useEffect(() => {
+    if (!map || oLat === undefined || oLng === undefined) return;
+    const mk = new maplibregl.Marker({ element: userElement() }).setLngLat([oLng, oLat]).addTo(map);
+    mk.getElement().style.zIndex = '8';
+    map.flyTo({ center: [oLng, oLat], zoom: Math.max(map.getZoom(), 13), duration: 900 });
+    return () => {
+      mk.remove();
+    };
+  }, [map, oLat, oLng]);
+
+  // ---- Driving route -----------------------------------------------------------
+  useEffect(() => {
+    if (!map) return;
+    const apply = () => {
+      drawRoute(map, route);
+      if (route && route.points.length >= 2) {
+        map.fitBounds(boundsOf(route.points.map(([lat, lng]) => [lng, lat] as [number, number])), {
+          padding: { top: CHROME_TOP_PX + 20, bottom: CHROME_BOTTOM_PX, left: 40, right: 40 },
+          maxZoom: 16,
+          pitch: map.getPitch(),
+          duration: 1000,
+        });
+      }
+    };
+    if (map.isStyleLoaded()) apply();
+    else map.once('style.load', apply);
+  }, [map, route]);
+
+  return <div ref={containerRef} className={className} aria-label={d.stations.mapAria} role="region" />;
 }
+

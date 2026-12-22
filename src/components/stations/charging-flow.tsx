@@ -1301,13 +1301,40 @@ function Stepper({
   /** The next step, bouncing, when the driver has been idle. */
   pointTo?: number;
 }) {
+  const { d } = useI18n();
+  const shown = Math.min(current, steps.length - 1);
+  const next = steps[shown + 1];
   // Every step is labelled on phones too: new drivers scanning a sticker
-  // need to see the whole path, not only a thin progress bar.
+  // need to see the whole path, not only a thin progress bar. On top, in
+  // words: where you are, and what comes after — readable at any age.
   return (
-    <ol
-      aria-label={label}
-      className="grid grid-cols-4 rounded-2xl bg-surface p-3 ring-1 ring-border shadow-[var(--shadow-card)]"
-    >
+    <div className="rounded-2xl bg-surface p-4 ring-1 ring-border shadow-[var(--shadow-card)]">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p className="text-base font-bold text-foreground sm:text-lg">
+          {finished ? (
+            <span className="text-brand-strong">✓ {d.flow.allStepsDone}</span>
+          ) : (
+            <>
+              <span className="text-brand-strong">{format(d.flow.stepOf, { n: shown + 1, total: steps.length })}</span>
+              <span className="text-muted"> · </span>
+              {steps[shown]}
+            </>
+          )}
+        </p>
+        {!finished && next && (
+          <p className="text-sm text-muted">{format(d.flow.nextUp, { step: next })}</p>
+        )}
+      </div>
+      <div
+        aria-hidden
+        className="mb-4 h-2 overflow-hidden rounded-full bg-surface-muted ring-1 ring-border"
+      >
+        <div
+          className="h-full rounded-full bg-brand transition-[width] duration-500"
+          style={{ width: `${finished ? 100 : ((shown + 0.5) / steps.length) * 100}%` }}
+        />
+      </div>
+    <ol aria-label={label} className="grid grid-cols-4">
       {steps.map((title, index) => {
         const state =
           finished || index < current ? 'done' : index === current ? 'current' : 'todo';
@@ -1341,11 +1368,11 @@ function Stepper({
                     : 'bg-brand text-brand-contrast',
               )}
             >
-              {state === 'done' ? '✓' : index + 1}
+              {state === 'done' ? '✓' : <StepIcon index={index} />}
             </span>
             <span
               className={cn(
-                'mt-2 line-clamp-2 px-0.5 text-[11px] leading-tight sm:text-xs',
+                'mt-2 line-clamp-2 px-0.5 text-xs leading-tight sm:text-sm',
                 state === 'current' || pointed
                   ? 'font-bold text-brand-strong'
                   : state === 'done'
@@ -1359,7 +1386,52 @@ function Stepper({
         );
       })}
     </ol>
+    </div>
   );
+}
+
+/** A picture per step — person, QR, plug, bolt — so the path reads without words. */
+function StepIcon({ index }: { index: number }) {
+  const common = {
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 2,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    className: 'size-[18px]',
+    'aria-hidden': true,
+  };
+  switch (index) {
+    case 0:
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 21a8 8 0 0 1 16 0" />
+        </svg>
+      );
+    case 1:
+      return (
+        <svg {...common}>
+          <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" />
+          <rect x="8" y="8" width="8" height="8" rx="1" />
+        </svg>
+      );
+    case 2:
+      return (
+        <svg {...common}>
+          <path d="M9 2v5M15 2v5" />
+          <path d="M6 7h12v3a6 6 0 0 1-12 0V7Z" />
+          <path d="M12 16v6" />
+        </svg>
+      );
+    default:
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" className="size-[18px]" aria-hidden>
+          <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
+        </svg>
+      );
+  }
 }
 
 /** "Step 2 of 4 · do this now" — the one thing the driver should do next. */
