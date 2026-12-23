@@ -102,12 +102,12 @@ const TRAFFIC_COLOR: Record<TrafficSpeed, string> = {
 /** Building colours per theme: low blocks pale, towers deeper, all in the brand's green-grey. */
 const BUILDING = {
   light: { low: '#e6ece8', mid: '#cfdcd4', high: '#a8c1b3', opacity: 0.92 },
-  dark: { low: '#14211c', mid: '#1c3229', high: '#285040', opacity: 0.9 },
+  dark: { low: '#2a3c35', mid: '#33493f', high: '#3f5e50', opacity: 0.9 },
 } as const;
 
 const SKY = {
   light: { sky: '#cfe9f7', horizon: '#eef6f2', fog: '#f2f7f4' },
-  dark: { sky: '#050b09', horizon: '#0d2019', fog: '#07110d' },
+  dark: { sky: '#0e1a17', horizon: '#1d2f29', fog: '#1a2723' },
 } as const;
 
 type Theme = 'light' | 'dark';
@@ -272,6 +272,54 @@ function addBuildings(map: MlMap, theme: Theme) {
   );
 }
 
+/** Night palette, lifted well off black so streets, blocks and water stay readable. */
+const NIGHT = {
+  land: '#1d2b27',
+  landuse: '#22322d',
+  park: '#1f3b2e',
+  water: '#173f4a',
+  road: '#3a524a',
+  major: '#5f8274',
+  label: '#c9dbd2',
+  halo: '#101a17',
+} as const;
+
+/**
+ * The stock dark style is near-black. Recolour it by layer kind rather than by
+ * exact ids, so a different dark style URL is lifted the same way.
+ */
+function liftDarkStyle(map: MlMap) {
+  const style = map.getStyle() as StyleSpecification | undefined;
+  if (!style) return;
+  const set = (id: string, prop: string, value: unknown) => {
+    try {
+      map.setPaintProperty(id, prop, value);
+    } catch {
+      // A property the layer does not take: leave it.
+    }
+  };
+  for (const layer of style.layers) {
+    const id = layer.id;
+    const name = `${id} ${'source-layer' in layer ? (layer['source-layer'] ?? '') : ''}`.toLowerCase();
+    if (layer.type === 'background') {
+      set(id, 'background-color', NIGHT.land);
+    } else if (layer.type === 'fill') {
+      if (/water|ocean|lake|river/.test(name)) set(id, 'fill-color', NIGHT.water);
+      else if (/park|wood|forest|grass|landcover|green/.test(name)) set(id, 'fill-color', NIGHT.park);
+      else if (/building/.test(name)) set(id, 'fill-color', NIGHT.landuse);
+      else if (/landuse|residential|aeroway/.test(name)) set(id, 'fill-color', NIGHT.landuse);
+    } else if (layer.type === 'line') {
+      if (/waterway|river|stream/.test(name)) set(id, 'line-color', NIGHT.water);
+      else if (/motorway|trunk|primary|highway_major/.test(name)) set(id, 'line-color', NIGHT.major);
+      else if (/road|street|highway|transportation|bridge|tunnel|path|track/.test(name))
+        set(id, 'line-color', NIGHT.road);
+    } else if (layer.type === 'symbol') {
+      set(id, 'text-color', NIGHT.label);
+      set(id, 'text-halo-color', NIGHT.halo);
+    }
+  }
+}
+
 /** Sky, horizon haze and a soft key light, so the tilted view has depth. */
 function addAtmosphere(map: MlMap, theme: Theme) {
   const s = SKY[theme];
@@ -290,7 +338,7 @@ function addAtmosphere(map: MlMap, theme: Theme) {
   map.setLight({
     anchor: 'viewport',
     color: '#ffffff',
-    intensity: theme === 'dark' ? 0.28 : 0.4,
+    intensity: theme === 'dark' ? 0.36 : 0.4,
     position: [1.4, 200, 35],
   });
 }
@@ -416,6 +464,7 @@ export function HeroMap({
 
     // Re-applied after every style load, including theme switches.
     const onStyle = () => {
+      if (themeRef.current === 'dark') liftDarkStyle(m);
       addBuildings(m, themeRef.current);
       addAtmosphere(m, themeRef.current);
       drawRoute(m, routeRef.current);
